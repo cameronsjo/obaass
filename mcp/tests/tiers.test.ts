@@ -645,6 +645,87 @@ describe("full tier: no writes to hidden paths", () => {
 	});
 });
 
+describe("every tier: no writes to names Windows could read as hidden", () => {
+	beforeEach(() =>
+		start({ tokens: { full: FULL_TOKEN, limited: LIMITED_TOKEN } }),
+	);
+
+	async function refused(
+		name: string,
+		args: Record<string, unknown>,
+		token: string,
+	): Promise<void> {
+		const before = await snapshot();
+		const res = await callTool(name, args, token);
+		expect(res.body.result?.isError, `${name} ${JSON.stringify(args)}`).toBe(
+			true,
+		);
+		expect(text(res)).toMatch(/windows_name/);
+		expect(await snapshot()).toBe(before);
+	}
+
+	it.each([
+		["a backslash", "notes\\.obsidian\\x.md"],
+		["a colon", "notes/a:b.md"],
+		["an 8.3 short folder name", "OBSIDI~1/x.md"],
+		["an 8.3 short file name", "notes/GITCON~2.md"],
+	])("refuses to create a path with %s", async (_label, path) => {
+		await refused("create_note", { path, content: "x" }, FULL_TOKEN);
+		await refused("create_note", { path, content: "x" }, LIMITED_TOKEN);
+	});
+
+	it("refuses the other write routes, and a link that resolves to such a folder", async () => {
+		await writeNote("GIT~1/n.md", "body");
+		await symlink(join(vaultPath, "GIT~1"), join(vaultPath, "shortlink"));
+		const path = "GIT~1/n.md";
+		for (const [name, args] of [
+			["create_note", { path, content: "x", overwrite: true }],
+			["append_to_note", { path, content: "x" }],
+			["append_to_note", { path: "shortlink/n.md", content: "x" }],
+			["set_frontmatter", { path, properties: { a: 1 } }],
+			["delete_note", { path }],
+			["rename", { oldPath: path, newPath: "moved.md" }],
+			["rename", { oldPath: "note.md", newPath: "GIT~1/moved.md" }],
+		] as const) {
+			await refused(name, args, FULL_TOKEN);
+		}
+	});
+
+	it("allows a tilde that no digit follows", async () => {
+		const res = await callTool(
+			"create_note",
+			{ path: "notes/draft~ v2.md", content: "x" },
+			LIMITED_TOKEN,
+		);
+		expect(res.body.result?.isError, text(res)).toBeFalsy();
+	});
+
+	it("still reads such a note, and a rename skips links inside it", async () => {
+		await writeNote("GIT~1/a:b.md", "see [[ren]]");
+		await writeNote("visible.md", "see [[ren]]");
+		const read = await callTool(
+			"read_note",
+			{ path: "GIT~1/a:b.md" },
+			LIMITED_TOKEN,
+		);
+		expect(text(read)).toContain("see [[ren]]");
+		const res = await callTool(
+			"rename",
+			{ oldPath: "ren.md", newPath: "ren3.md" },
+			FULL_TOKEN,
+		);
+		expect(res.body.result?.isError, text(res)).toBeFalsy();
+		expect(await readFile(join(vaultPath, "visible.md"), "utf8")).toBe(
+			"see [[ren3]]",
+		);
+		expect(text(res)).toContain("Updated 1 file(s)");
+		expect(text(res)).toContain("Left 1 file(s) with a stale link");
+		expect(await readFile(join(vaultPath, "GIT~1/a:b.md"), "utf8")).toBe(
+			"see [[ren]]",
+		);
+	});
+});
+
 describe("limited write-folder allowlist (MCP_LIMITED_WRITE_DIRS)", () => {
 	beforeEach(() =>
 		start(
@@ -777,6 +858,59 @@ describe("limited write-folder allowlist (MCP_LIMITED_WRITE_DIRS)", () => {
 		await symlink(join(vaultPath, "Deep", "X"), join(vaultPath, "T2", "Lnk"));
 		await symlink("Lnk/../base.md", join(vaultPath, "T2", "active.md"));
 		await expectTemplateGuard("T2/active", "create_note", "Deep/base.md");
+	});
+
+	it.each<["NFC" | "NFD", "NFC" | "NFD"]>([
+		["NFC", "NFD"],
+		["NFD", "NFC"],
+	])(
+		"protects a template configured in %s against its %s spelling",
+		async (configured, requested) => {
+			const name = "Templates/Caf\u00e9";
+			await expectTemplateGuard(
+				name.normalize(configured),
+				"create_note",
+				`${name.toUpperCase()}.md`.normalize(requested),
+			);
+		},
+	);
+
+	it.each([
+		["Templates/daily", "Template\u017f/daily.md"],
+		["Templates/gro\u00df", "Templates/GRO\u1e9e.md"],
+		["Templates/\u03b1\u0301\u0345", "Templates/\u03b1\u0345\u0301.md"],
+		["Templates/\u03b1\u0345\u0308", "Templates/\u03b1\u0308\u03b9.md"],
+	])(
+		"protects template %s against its equivalent spelling %s",
+		async (template, path) => {
+			await expectTemplateGuard(template, "create_note", path);
+		},
+	);
+
+	it("protects a symlinked template's own name against its NFD spelling", async () => {
+		await writeNote("Templates/base.md", "# {{date}}");
+		await symlink(
+			join(vaultPath, "Templates", "base.md"),
+			join(vaultPath, "Templates", "caf\u00e9.md"),
+		);
+		await expectTemplateGuard(
+			"Templates/caf\u00e9",
+			"create_note",
+			"Templates/cafe\u0301.md",
+		);
+	});
+
+	it("protects a symlinked template's target against its NFD spelling", async () => {
+		await mkdir(join(vaultPath, "Templates"), { recursive: true });
+		await symlink(
+			join(vaultPath, "Templates", "caf\u00e9.md"),
+			join(vaultPath, "Templates", "active.md"),
+		);
+		await expectTemplateGuard(
+			"Templates/active",
+			"create_note",
+			"Templates/cafe\u0301.md",
+		);
 	});
 
 	it("refuses limited writes while the template path cannot be resolved", async () => {

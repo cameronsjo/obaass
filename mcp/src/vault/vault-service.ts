@@ -196,6 +196,7 @@ export type AccessRefusalKind =
 	| "outside_root"
 	| "symlink"
 	| "dot_segment"
+	| "windows_name"
 	| "non_md"
 	| "instruction_file"
 	| "protected_path"
@@ -215,8 +216,8 @@ export class AccessRefusal extends Error {
 }
 
 /**
- * Restrictions for a non-`full` tier. Paths are vault-relative and compared
- * case-insensitively.
+ * Restrictions for a non-`full` tier. Paths are vault-relative; protected
+ * paths are compared ignoring case and Unicode normalization (foldPath).
  */
 export interface PathPolicy {
 	/** Files the tier may never write, such as the configured daily-note template. */
@@ -243,6 +244,29 @@ function hasDotSegment(rel: string): boolean {
 	return (
 		rel !== "" && rel.split(sep).some((segment) => segment.startsWith("."))
 	);
+}
+
+/**
+ * True when a synced Windows device could read a segment of a vault-relative
+ * path as another name: `\` separates folders there, `:` is not legal, and an
+ * 8.3 short name such as `OBSIDI~1` can stand for `.obsidian`. The `~` digit
+ * test is broader than the 8.3 form on purpose.
+ */
+export function hasWindowsAliasSegment(rel: string): boolean {
+	return rel.split(sep).some((segment) => /[\\:]|~[0-9]/.test(segment));
+}
+
+/**
+ * Comparison key for a path on a filesystem that ignores case and Unicode
+ * normalization (APFS), where NFC and NFD spellings name one file. Lowercase
+ * then uppercase, so letters that share only one of the two match (U+017F and
+ * `s`, U+1E9E and U+00DF). Decompose first: uppercasing turns the combining
+ * U+0345 into a base letter, so it must already sit after the other marks, not
+ * composed ahead of them. Normalize last, because changing case can leave a
+ * sequence that only then composes.
+ */
+function foldPath(rel: string): string {
+	return rel.normalize("NFD").toLowerCase().toUpperCase().normalize("NFC");
 }
 
 function policyRefusal(kind: AccessRefusalKind): AccessRefusal {
@@ -303,6 +327,14 @@ export class VaultService {
 				"dot_segment",
 			);
 		}
+		// Also every tier: a name that is visible here but could land in a hidden
+		// folder once synced to Windows.
+		if (intent === "write" && hasWindowsAliasSegment(rel)) {
+			throw new AccessRefusal(
+				"Path policy refused (windows_name): writes to a name containing `\\`, `:`, or `~` followed by a digit are not permitted.",
+				"windows_name",
+			);
+		}
 		if (!this.policy) return;
 		if (hidden) throw policyRefusal("dot_segment");
 		if (intent === "read") return;
@@ -320,11 +352,9 @@ export class VaultService {
 		if (INSTRUCTION_FILE.test(basename(rel))) {
 			throw policyRefusal("instruction_file");
 		}
-		const lowered = rel.toLowerCase();
+		const folded = foldPath(rel);
 		if (
-			this.policy.protectedPaths.some(
-				(p) => normalize(p).toLowerCase() === lowered,
-			)
+			this.policy.protectedPaths.some((p) => foldPath(normalize(p)) === folded)
 		) {
 			throw policyRefusal("protected_path");
 		}
@@ -461,7 +491,7 @@ export class VaultService {
 		realRoot: string,
 		realTarget: string,
 	): Promise<void> {
-		const target = relative(realRoot, realTarget).toLowerCase();
+		const target = foldPath(relative(realRoot, realTarget));
 		for (const p of this.policy?.protectedPaths ?? []) {
 			let protectedReal: string;
 			try {
@@ -471,7 +501,7 @@ export class VaultService {
 				// file cannot be told apart from this one, so refuse the write.
 				throw policyRefusal("protected_path");
 			}
-			if (relative(realRoot, protectedReal).toLowerCase() === target) {
+			if (foldPath(relative(realRoot, protectedReal)) === target) {
 				throw policyRefusal("protected_path");
 			}
 		}
@@ -814,26 +844,36 @@ export class VaultService {
 		return files.slice(0, limit);
 	}
 
-	/** Rename a file and update wikilinks across the vault. */
-	async renameWithLinks(oldPath: string, newPath: string): Promise<number> {
+	/**
+	 * Rename a file and update wikilinks across the vault. `skipped` counts the
+	 * visible notes left with a stale link because no tier may write their name.
+	 */
+	async renameWithLinks(
+		oldPath: string,
+		newPath: string,
+	): Promise<{ updated: number; skipped: number }> {
 		await this.renameFile(oldPath, newPath);
 
 		// Update wikilinks in all markdown files
 		const files = await this.listMarkdownFiles();
-		let updatedCount = 0;
+		const counts = { updated: 0, skipped: 0 };
 
 		for (const file of files) {
-			// Notes under a hidden folder are not writable by any tier; leave their
-			// links as they are rather than failing the rename halfway.
+			// Notes under a hidden folder, or with a name Windows could alias, are
+			// not writable by any tier; leave their links as they are rather than
+			// failing the rename halfway.
 			if (hasDotSegment(file.path)) continue;
 			const content = await this.readFile(file.path);
 			const updated = rewriteWikilinks(content, oldPath, newPath);
-			if (updated !== content) {
-				await this.writeFile(file.path, updated);
-				updatedCount++;
+			if (updated === content) continue;
+			if (hasWindowsAliasSegment(file.path)) {
+				counts.skipped++;
+				continue;
 			}
+			await this.writeFile(file.path, updated);
+			counts.updated++;
 		}
 
-		return updatedCount;
+		return counts;
 	}
 }
