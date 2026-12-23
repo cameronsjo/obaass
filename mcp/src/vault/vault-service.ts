@@ -349,7 +349,7 @@ export class VaultService {
 		) {
 			throw policyRefusal("non_md");
 		}
-		if (INSTRUCTION_FILE.test(basename(rel))) {
+		if (INSTRUCTION_FILE.test(foldPath(basename(rel)))) {
 			throw policyRefusal("instruction_file");
 		}
 		const folded = foldPath(rel);

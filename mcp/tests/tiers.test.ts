@@ -468,6 +468,7 @@ describe("limited path policy", () => {
 		});
 		await refused("create_note", { path: "AGENTS.md", content: "x" });
 		await refused("create_note", { path: "notes/QWEN.md", content: "x" });
+		await refused("create_note", { path: "AGENT\u017f.md", content: "x" });
 		await refused("create_note", { path: "CLAUDE.md/x.md", content: "x" });
 		await refused("create_note", {
 			path: "Daily Notes/2026-09-09.md/x.md",
