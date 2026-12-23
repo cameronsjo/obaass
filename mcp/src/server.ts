@@ -24,7 +24,10 @@ import {
 	resolveAccess,
 	toolAllowed,
 } from "./tools/tiers.js";
-import type { ResourceDefinition } from "./tools/types.js";
+import type {
+	CompletionDefinition,
+	ResourceDefinition,
+} from "./tools/types.js";
 import { WRITTEN_META_KEY } from "./tools/vault-tools.js";
 import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 
@@ -32,6 +35,9 @@ import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 const JSONRPC_INTERNAL_ERROR = -32603;
 /** JSON-RPC implementation-defined server error, used for the rate limit. */
 const JSONRPC_RATE_LIMITED = -32000;
+
+/** The protocol's limit on suggestions in one `completion/complete` result. */
+const MAX_COMPLETION_VALUES = 100;
 
 /** Audit-line labels for resource requests, which name no tool. */
 const RESOURCE_LIST = "resources/list";
@@ -362,6 +368,10 @@ function createServer(
 		);
 	}
 
+	const completions = registry.getServedCompletions(access);
+	if (completions.length > 0) {
+		registerCompletions(server, completions, access, ids);
+	}
 	const resources = registry.getServedResources(access);
 	if (resources.length > 0) {
 		// The SDK advertises listChanged by default; this app publishes no events.
@@ -372,6 +382,51 @@ function createServer(
 	}
 
 	return server;
+}
+
+/**
+ * Answers `completion/complete` directly, so the reply carries the full match
+ * count and a failure follows this server's rules on what a caller may see.
+ */
+function registerCompletions(
+	server: McpServer,
+	completions: CompletionDefinition[],
+	access: Access,
+	ids: CallIds,
+): void {
+	server.server.registerCapabilities({ completions: {} });
+	server.server.setRequestHandler("completion/complete", async (request) => {
+		const { ref, argument } = request.params;
+		const completion = completions.find(
+			(c) =>
+				ref.type === "ref/resource" &&
+				c.uriTemplate === ref.uri &&
+				c.argument === argument.name,
+		);
+		if (!completion) {
+			throw new ProtocolError(
+				ProtocolErrorCode.InvalidParams,
+				"No completions for that reference and argument.",
+			);
+		}
+		// Never the partial value: it names a note.
+		const fields = { completion: completion.name, tier: access, ...ids };
+		logger.debug("Dispatching completion request", fields);
+		try {
+			const matches = await completion.complete(argument.value, { access });
+			return {
+				completion: {
+					values: matches.slice(0, MAX_COMPLETION_VALUES),
+					total: matches.length,
+					hasMore: matches.length > MAX_COMPLETION_VALUES,
+				},
+			};
+		} catch (err) {
+			const { shown, logged } = describeFailure(err, access);
+			logger.error("Completion request failed", { ...fields, error: logged });
+			throw new ProtocolError(ProtocolErrorCode.InternalError, shown);
+		}
+	});
 }
 
 /** Filesystem errors that mean no note is at the requested URI. */

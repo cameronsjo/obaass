@@ -30,6 +30,17 @@ export interface ToolDefinition {
 	) => Promise<CallToolResult>;
 }
 
+/** Suggestions for one variable of a resource URI template (`completion/complete`). */
+export interface CompletionDefinition {
+	/** Checked against the completion allowlist in `tiers.ts`. */
+	name: string;
+	/** The template a request must name in `ref.uri`, compared literally. */
+	uriTemplate: string;
+	argument: string;
+	/** Every match, best first; the server applies the protocol's response cap. */
+	complete: (partial: string, ctx: ToolContext) => Promise<string[]>;
+}
+
 /** A family of read-only resources addressed by one RFC 6570 URI template. */
 export interface ResourceDefinition {
 	/** Checked against the resource allowlist in `tiers.ts`. */
@@ -51,5 +62,6 @@ export interface ToolProvider {
 	id: string;
 	name: string;
 	getTools(): ToolDefinition[];
+	getCompletions?(): CompletionDefinition[];
 	getResources?(): ResourceDefinition[];
 }

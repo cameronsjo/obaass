@@ -15,10 +15,12 @@ import {
 } from "../vault/vault-service.js";
 import type { Access } from "./tiers.js";
 import type {
+	CompletionDefinition,
 	ResourceDefinition,
 	ToolDefinition,
 	ToolProvider,
 } from "./types.js";
+import { vaultNoteCompletion } from "./vault-completions.js";
 import { noteResource, vaultNoteResource } from "./vault-resources.js";
 
 function textResult(text: string): CallToolResult {
@@ -199,6 +201,10 @@ export class VaultToolProvider implements ToolProvider {
 			this.dailyNote(),
 			this.getInstructions(),
 		];
+	}
+
+	getCompletions(): CompletionDefinition[] {
+		return [vaultNoteCompletion((access) => this.vaultFor(access))];
 	}
 
 	getResources(): ResourceDefinition[] {

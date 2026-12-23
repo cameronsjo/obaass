@@ -1,5 +1,11 @@
-import { type Access, resourceAllowed, toolAllowed } from "./tiers.js";
+import {
+	type Access,
+	completionAllowed,
+	resourceAllowed,
+	toolAllowed,
+} from "./tiers.js";
 import type {
+	CompletionDefinition,
 	ResourceDefinition,
 	ToolDefinition,
 	ToolProvider,
@@ -22,6 +28,13 @@ export class ToolRegistry {
 	 */
 	getServedTools(access: Access | undefined): ToolDefinition[] {
 		return this.getAllTools().filter((tool) => toolAllowed(access, tool.name));
+	}
+
+	/** Completions to serve for `access`, under the same rule as getServedTools. */
+	getServedCompletions(access: Access | undefined): CompletionDefinition[] {
+		return this.providers
+			.flatMap((p) => p.getCompletions?.() ?? [])
+			.filter((completion) => completionAllowed(access, completion.name));
 	}
 
 	/** Resources to serve for `access`, under the same rule as getServedTools. */

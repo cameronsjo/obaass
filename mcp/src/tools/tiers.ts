@@ -52,6 +52,14 @@ export const LIMITED_TOOLS: ReadonlySet<string> = new Set([
 	"daily_note",
 ]);
 
+/** Note paths for `vault:///{+path}`: the names `vault_structure` lists. */
+export const VAULT_NOTE_COMPLETION = "vault-note-path";
+
+/** Completions every non-`full` access serves. */
+const RESTRICTED_COMPLETIONS: ReadonlySet<string> = new Set([
+	VAULT_NOTE_COMPLETION,
+]);
+
 /** The vault's notes as MCP resources: the same reads as `read_note`. */
 export const VAULT_NOTE_RESOURCE = "vault-note";
 
@@ -82,6 +90,22 @@ export function toolAllowed(
 			return LIMITED_TOOLS.has(toolName);
 		case "anonymous":
 			return ANONYMOUS_TOOLS.has(toolName);
+		default:
+			return false;
+	}
+}
+
+/** `toolAllowed` for completions, by completion definition name. */
+export function completionAllowed(
+	access: Access | undefined,
+	completionName: string,
+): boolean {
+	switch (access) {
+		case "full":
+			return true;
+		case "limited":
+		case "anonymous":
+			return RESTRICTED_COMPLETIONS.has(completionName);
 		default:
 			return false;
 	}
