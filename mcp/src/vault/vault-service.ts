@@ -260,11 +260,12 @@ function hasWindowsAliasSegment(rel: string): boolean {
  * Comparison key for a path on a filesystem that ignores case and Unicode
  * normalization (APFS), where NFC and NFD spellings name one file. Lowercase
  * then uppercase, so letters that share only one of the two match (U+017F and
- * `s`, U+1E9E and U+00DF); normalize last, because changing case can leave a
- * sequence that only then composes.
+ * `s`, U+1E9E and U+00DF). Normalize first, because uppercasing turns the
+ * combining U+0345 into a base letter and fixes the order of marks around it;
+ * and last, because changing case can leave a sequence that only then composes.
  */
 function foldPath(rel: string): string {
-	return rel.toLowerCase().toUpperCase().normalize("NFC");
+	return rel.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
 }
 
 function policyRefusal(kind: AccessRefusalKind): AccessRefusal {
@@ -842,29 +843,36 @@ export class VaultService {
 		return files.slice(0, limit);
 	}
 
-	/** Rename a file and update wikilinks across the vault. */
-	async renameWithLinks(oldPath: string, newPath: string): Promise<number> {
+	/**
+	 * Rename a file and update wikilinks across the vault. `skipped` counts the
+	 * visible notes left with a stale link because no tier may write their name.
+	 */
+	async renameWithLinks(
+		oldPath: string,
+		newPath: string,
+	): Promise<{ updated: number; skipped: number }> {
 		await this.renameFile(oldPath, newPath);
 
 		// Update wikilinks in all markdown files
 		const files = await this.listMarkdownFiles();
-		let updatedCount = 0;
+		const counts = { updated: 0, skipped: 0 };
 
 		for (const file of files) {
 			// Notes under a hidden folder, or with a name Windows could alias, are
 			// not writable by any tier; leave their links as they are rather than
 			// failing the rename halfway.
-			if (hasDotSegment(file.path) || hasWindowsAliasSegment(file.path)) {
-				continue;
-			}
+			if (hasDotSegment(file.path)) continue;
 			const content = await this.readFile(file.path);
 			const updated = rewriteWikilinks(content, oldPath, newPath);
-			if (updated !== content) {
-				await this.writeFile(file.path, updated);
-				updatedCount++;
+			if (updated === content) continue;
+			if (hasWindowsAliasSegment(file.path)) {
+				counts.skipped++;
+				continue;
 			}
+			await this.writeFile(file.path, updated);
+			counts.updated++;
 		}
 
-		return updatedCount;
+		return counts;
 	}
 }

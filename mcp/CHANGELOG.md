@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Changed (behavior, every tier including `full`): writes are refused when a path segment contains `\` or `:`, or a `~` followed by a digit, on the requested path or a symlink's target. A synced Windows device could read such a name as a hidden folder (`\` separates folders there, and `OBSIDI~1` can be the 8.3 short name of `.obsidian`). This also refuses an existing note with an ordinary name such as `Budget ~3k.md`; rename it in Obsidian to write it through MCP. Reads and `backup_restore` are unchanged; `rename`'s link rewrite skips such notes. Refusals log as `windows_name`.
+- Changed (behavior, every tier including `full`): writes are refused when a path segment contains `\` or `:`, or a `~` followed by a digit, on the requested path or a symlink's target. A synced Windows device could read such a name as a hidden folder (`\` separates folders there, and `OBSIDI~1` can be the 8.3 short name of `.obsidian`). This also refuses an existing note with an ordinary name such as `Budget ~3k.md`; rename it in Obsidian to write it through MCP. Reads and `backup_restore` are unchanged; `rename`'s link rewrite skips such notes and its reply counts those left with a stale link. Refusals log as `windows_name`.
 - Fixed: `limited` could write the daily-note template under another Unicode spelling of its name (NFD for NFC, or the reverse) on a filesystem that treats the two as one file, such as APFS. Protected paths are now compared after NFC normalization, and letters that differ only by case folding (such as `ſ` and `s`) now match.
 
 ## 0.2.0 (2026-11-15)

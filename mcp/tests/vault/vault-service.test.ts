@@ -265,7 +265,10 @@ describe("VaultService", () => {
 			);
 			await vault.writeFile("unrelated.md", "no links");
 
-			const count = await vault.renameWithLinks("note.md", "renamed.md");
+			const { updated: count } = await vault.renameWithLinks(
+				"note.md",
+				"renamed.md",
+			);
 
 			expect(count).toBe(2);
 			expect(await vault.exists("renamed.md")).toBe(true);

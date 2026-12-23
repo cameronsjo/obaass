@@ -718,6 +718,8 @@ describe("every tier: no writes to names Windows could read as hidden", () => {
 		expect(await readFile(join(vaultPath, "visible.md"), "utf8")).toBe(
 			"see [[ren3]]",
 		);
+		expect(text(res)).toContain("Updated 1 file(s)");
+		expect(text(res)).toContain("Left 1 file(s) with a stale link");
 		expect(await readFile(join(vaultPath, "GIT~1/a:b.md"), "utf8")).toBe(
 			"see [[ren]]",
 		);
@@ -876,8 +878,9 @@ describe("limited write-folder allowlist (MCP_LIMITED_WRITE_DIRS)", () => {
 	it.each([
 		["Templates/daily", "Template\u017f/daily.md"],
 		["Templates/gro\u00df", "Templates/GRO\u1e9e.md"],
+		["Templates/\u03b1\u0301\u0345", "Templates/\u03b1\u0345\u0301.md"],
 	])(
-		"protects template %s against its case-folded spelling %s",
+		"protects template %s against its equivalent spelling %s",
 		async (template, path) => {
 			await expectTemplateGuard(template, "create_note", path);
 		},
