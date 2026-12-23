@@ -96,7 +96,7 @@ describe("rankPaths", () => {
 	it("orders path prefix, name prefix, name substring, path substring, then subsequence", () => {
 		const ranked = [
 			"plan/zz-long-name.md",
-			"work/plan-b.md",
+			"work/plan-with-a-longer-name.md",
 			"work/my-plan.md",
 			"old-plans/x.md",
 			"p/l/a/n.md",
@@ -114,6 +114,13 @@ describe("rankPaths", () => {
 
 	it("drops paths that do not contain the characters in order", () => {
 		expect(rankPaths("ba", ["ab.txt", "b/a.md"])).toEqual(["b/a.md"]);
+	});
+
+	it("matches the .md extension only when the partial has a dot", () => {
+		const paths = ["foo.md", "docs/cmd/note.md"];
+		expect(rankPaths("md", paths)).toEqual(["docs/cmd/note.md"]);
+		expect(rankPaths("food", paths)).toEqual([]);
+		expect(rankPaths("foo.md", paths)).toEqual(["foo.md"]);
 	});
 
 	it("ignores case and Unicode composition, and returns the stored spelling", () => {

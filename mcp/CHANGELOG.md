@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added: note-path autocomplete through `completion/complete`. A request with `ref` `{"type":"ref/resource","uri":"vault:///{+path}"}` and argument `path` returns up to 100 vault-relative note paths matching the partial value, best match first, with the total match count. Matching ignores case and falls back to characters in order (`dn24` finds `daily-notes/2024.md`). Every tier can use it, and `limited` and `anonymous` never see dot paths. No tool changed. See "Note-path completions" in the README.
+- Added: note-path autocomplete through `completion/complete`. A request with `ref` `{"type":"ref/resource","uri":"vault:///{+path}"}` and argument `path` returns up to 100 vault-relative note paths matching the partial value, best match first, with the total match count. Matching ignores case and falls back to characters in order (`dn24` finds `daily-notes/2024.md`). Every tier can use it, and `limited` and `anonymous` never see dot paths. The template is not listed as a resource yet, so a client must be told to use it. No tool changed. See "Note-path completions" in the README.
 
 ## 0.2.0 (2026-11-15)
 

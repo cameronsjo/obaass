@@ -35,7 +35,10 @@ export function rankPaths(partial: string, paths: readonly string[]): string[] {
 	const query = fold(partial);
 	return paths
 		.flatMap((path) => {
-			const rank = matchRank(query, fold(path));
+			const folded = fold(path);
+			// Every note ends in `.md`, so it only counts once the caller types a dot.
+			const target = query.includes(".") ? folded : folded.replace(/\.md$/, "");
+			const rank = matchRank(query, target);
 			return rank === undefined ? [] : [{ path, rank }];
 		})
 		.sort(

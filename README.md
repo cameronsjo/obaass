@@ -244,7 +244,7 @@ ports:
 
 #### Note-path completions
 
-The standalone `mcp/` service answers `completion/complete` with note paths, so a client can suggest a valid `path` instead of guessing one:
+The standalone `mcp/` service answers `completion/complete` with note paths, so a client can suggest a valid `path` instead of guessing one. `resources/templates/list` does not list the `vault:///{+path}` template yet, so a client has to be told to send this request:
 
 ```json
 {
@@ -256,7 +256,7 @@ The standalone `mcp/` service answers `completion/complete` with note paths, so 
 }
 ```
 
-The result holds up to 100 vault-relative paths, best match first: path prefix, note-name prefix, substring of the name, substring of the path, then the characters in order. Case is ignored. `total` counts every match, and `hasMore` says whether some were cut. MCP defines completions for prompts and resource templates only, not for tool arguments, but the returned paths are what `read_note` and the other tools take as `path`. Each request walks the vault, and on `limited` and `anonymous` it counts against the message cap, so debounce typing.
+The result holds up to 100 vault-relative paths, best match first: path prefix, note-name prefix, substring of the name, substring of the path, then the characters in order. Case is ignored, and the `.md` extension counts only once the partial contains a dot. `total` counts every match, and `hasMore` says whether some were cut. MCP defines completions for prompts and resource templates only, not for tool arguments, but the returned paths are what `read_note` and the other tools take as `path`. Each request walks the vault, and on `limited` and `anonymous` it counts against the message cap, so debounce typing.
 
 #### Backup
 
