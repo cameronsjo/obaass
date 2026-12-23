@@ -80,6 +80,11 @@ try {
 			});
 			assert.notEqual(result.isError, true);
 			assert.equal(result.structuredContent.count, 1);
+			const { completion } = await client.complete({
+				ref: { type: "ref/resource", uri: "vault:///{+path}" },
+				argument: { name: "path", value: "hel" },
+			});
+			assert.deepEqual(completion.values, ["hello.md"]);
 			const { resources } = await client.listResources();
 			assert.deepEqual(
 				resources.map((resource) => resource.uri),

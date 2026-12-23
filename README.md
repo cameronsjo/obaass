@@ -217,6 +217,7 @@ The server enforces the tier itself, so a rule mistake at a gateway in front of 
 | Tool | `full` | `limited` | `anonymous` |
 |------|:------:|:---------:|:-----------:|
 | `read_note`, `vault_structure`, `file_metadata`, `vault_tags`, `search_by_tag`, `search_by_property`, `recent_files`, `get_instructions` | yes | yes | yes |
+| `vault:///{+path}` completions (below) | yes | yes | yes |
 | `vault:///{+path}` resources (below) | yes | yes | yes |
 | `search_content` | yes | literal text only | literal text only |
 | `create_note` | yes | new notes only; `overwrite: true` refused | no |
@@ -249,6 +250,22 @@ your tailnet IP, not all interfaces:
 ports:
   - "127.0.0.1:3000:3000"   # or "100.x.y.z:3000:3000" for a tailnet IP
 ```
+
+#### Note-path completions
+
+The standalone `mcp/` service answers `completion/complete` with note paths, so a client can suggest a valid `path` instead of guessing one. The reference is the `vault:///{+path}` template from "Notes as MCP Resources" below:
+
+```json
+{
+  "method": "completion/complete",
+  "params": {
+    "ref": { "type": "ref/resource", "uri": "vault:///{+path}" },
+    "argument": { "name": "path", "value": "proj" }
+  }
+}
+```
+
+The result holds up to 100 vault-relative paths, best match first: path prefix, note-name prefix, substring of the name, substring of the path, then the characters in order. Case is ignored, and the `.md` extension counts only once the partial contains a dot. `total` counts every match, and `hasMore` says whether some were cut. MCP defines completions for prompts and resource templates only, not for tool arguments, but the returned paths are what `read_note` and the other tools take as `path`. Each request walks the vault, and on `limited` and `anonymous` it counts against the message cap, so debounce typing.
 
 #### Notes as MCP Resources
 
