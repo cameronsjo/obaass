@@ -1,5 +1,6 @@
 import { type FSWatcher, watch } from "node:fs";
 import { constants, access } from "node:fs/promises";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWriteCheck } from "../../src/vault/write-check.js";
@@ -41,7 +42,10 @@ describe("createWriteCheck", () => {
 
 	it("raises no file event, so it never restarts the backup debounce", async () => {
 		const events: string[] = [];
-		watcher = watch(vault, (type, name) => events.push(`${type} ${name}`));
+		watcher = watch(vault, (type, name) => {
+			// macOS can report the temp vault's own creation late, under its own name.
+			if (name !== basename(vault)) events.push(`${type} ${name}`);
+		});
 		await sleep(50);
 		expect(await createWriteCheck(vault)()).toBe(true);
 		await sleep(100);
