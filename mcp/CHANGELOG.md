@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added: `/health` checks that the server can write at the vault root. It creates, syncs, and removes one file in a short-lived `.obaass-health-<random>/` folder at the vault root, and reuses the result for 60 seconds. When the vault is readable but not writable, `/health` returns 503 with `"code": "vault_not_writable"`, and the full-token report gains `vault.writable`. A vault mounted read-only on purpose now reports 503 too, and the image's `HEALTHCHECK` marks that container unhealthy.
+- Added: `/health` checks that the server may create files at the vault root, and reuses the result for 60 seconds. When the vault is readable but not writable, `/health` returns 503 with `"code": "vault_not_writable"`, and the full-token report gains `vault.writable`. The check asks for permission without writing a file, so it does not restart the backup debounce; it does not detect a full disk. A vault mounted read-only on purpose now reports 503 too, and the image's `HEALTHCHECK` marks that container unhealthy.
 
 ## 0.2.0 (2026-11-15)
 

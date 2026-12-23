@@ -208,7 +208,7 @@ reach the server, so it needs a token even on a loopback bind.
 
 `GET /health` needs no token. It returns 200 when the server can read the vault and create files at its root, and 503 otherwise. It does not test the permissions of existing notes or subfolders. A vault that is readable but not writable, a read-only mount included, adds `"code": "vault_not_writable"`; the cause is in the server log only.
 
-The write check creates, syncs, and removes one file in a `.obaass-health-<random>/` folder at the vault root, at most once every 60 seconds. The file is a `.gitignore` that ignores itself, so git skips it once it is written. A tool that watches or syncs the vault and does not already skip dot folders should exclude `.obaass-health-*`; otherwise a check every minute can keep a change debounce such as `BACKUP_DEBOUNCE` from ever elapsing.
+The write check asks the operating system for permission, at most once every 60 seconds, and never writes to the vault: a file event there would restart the backup debounce and count as sync activity. It does not detect a full disk.
 
 #### Access tiers
 

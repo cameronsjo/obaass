@@ -26,7 +26,6 @@ import {
 import { escapeRegex } from "../util.js";
 import { extractHeadings, extractTags, parseNote } from "./frontmatter.js";
 import { extractWikilinks, rewriteWikilinks } from "./wikilink.js";
-import { WRITE_PROBE_PREFIX } from "./write-probe.js";
 
 /** Directories to skip when walking the vault. */
 const IGNORED_DIRS = new Set([
@@ -627,15 +626,6 @@ export class VaultService {
 		return !!this.policy && name.startsWith(".");
 	}
 
-	/** Folders no walk enters: the ignored set, the health probe's, and hidden ones. */
-	private skipsDir(name: string): boolean {
-		return (
-			IGNORED_DIRS.has(name) ||
-			name.startsWith(WRITE_PROBE_PREFIX) ||
-			this.hidden(name)
-		);
-	}
-
 	/** List all markdown files in the vault. */
 	async listMarkdownFiles(): Promise<VaultFile[]> {
 		const files: VaultFile[] = [];
@@ -647,7 +637,7 @@ export class VaultService {
 		const entries = await readdir(dir, { withFileTypes: true });
 		for (const entry of entries) {
 			if (entry.isDirectory()) {
-				if (this.skipsDir(entry.name)) continue;
+				if (IGNORED_DIRS.has(entry.name) || this.hidden(entry.name)) continue;
 				await this.walkDir(join(dir, entry.name), files);
 			} else if (
 				entry.isFile() &&
@@ -682,7 +672,7 @@ export class VaultService {
 
 		for (const entry of entries) {
 			if (entry.isDirectory()) {
-				if (this.skipsDir(entry.name)) continue;
+				if (IGNORED_DIRS.has(entry.name) || this.hidden(entry.name)) continue;
 				const children = await this.buildTree(join(dir, entry.name));
 				result.push({ name: entry.name, type: "directory", children });
 			} else if (entry.isFile() && !this.hidden(entry.name)) {

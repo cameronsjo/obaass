@@ -6,7 +6,7 @@ import type { BackupClient } from "./integrations/backup-client.js";
 import type { PluginClient } from "./integrations/plugin-client.js";
 import { hasTokens } from "./tools/tiers.js";
 import type { VaultService } from "./vault/vault-service.js";
-import { createWriteProbe } from "./vault/write-probe.js";
+import { createWriteCheck } from "./vault/write-check.js";
 
 /** Fixed code for a readable vault the server cannot write to. */
 const NOT_WRITABLE = { code: "vault_not_writable" };
@@ -20,7 +20,7 @@ export interface HealthDeps {
 }
 
 export function createHealthHandler(deps: HealthDeps) {
-	const isWritable = createWriteProbe(deps.config.vaultPath);
+	const isWritable = createWriteCheck(deps.config.vaultPath);
 
 	return async (req: Request, res: Response): Promise<void> => {
 		const { config, vault, backupClient, pluginClient, startTime } = deps;

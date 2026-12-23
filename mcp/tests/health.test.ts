@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
@@ -9,7 +9,7 @@ import { cleanupVault, makeTempVault } from "./helpers.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs/promises")>();
-	return { ...actual, mkdir: vi.fn(actual.mkdir) };
+	return { ...actual, access: vi.fn(actual.access) };
 });
 
 const TOKEN = "h".repeat(32);
@@ -105,8 +105,8 @@ describe("/health with a configured token", () => {
 	describe("when the vault is readable but not writable", () => {
 		// A mocked errno, because a test run as root ignores permission bits.
 		beforeEach(() => {
-			vi.mocked(mkdir).mockRejectedValueOnce(
-				Object.assign(new Error(`EROFS: read-only, mkdir '${vaultPath}'`), {
+			vi.mocked(access).mockRejectedValueOnce(
+				Object.assign(new Error(`EROFS: read-only, access '${vaultPath}'`), {
 					code: "EROFS",
 				}),
 			);
