@@ -11,7 +11,12 @@ import {
 	type VaultService,
 } from "../vault/vault-service.js";
 import type { Access } from "./tiers.js";
-import type { ToolDefinition, ToolProvider } from "./types.js";
+import type {
+	ResourceDefinition,
+	ToolDefinition,
+	ToolProvider,
+} from "./types.js";
+import { vaultNoteResource } from "./vault-resources.js";
 
 function textResult(text: string): CallToolResult {
 	return { content: [{ type: "text", text }] };
@@ -144,6 +149,10 @@ export class VaultToolProvider implements ToolProvider {
 			this.dailyNote(),
 			this.getInstructions(),
 		];
+	}
+
+	getResources(): ResourceDefinition[] {
+		return [vaultNoteResource((access) => this.vaultFor(access))];
 	}
 
 	private readNote(): ToolDefinition {
