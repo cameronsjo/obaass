@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import type { Request, Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
@@ -5,6 +6,11 @@ import { createHealthHandler } from "../src/health.js";
 import type { BackupClient } from "../src/integrations/backup-client.js";
 import type { VaultService } from "../src/vault/vault-service.js";
 import { cleanupVault, makeTempVault } from "./helpers.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs/promises")>();
+	return { ...actual, access: vi.fn(actual.access) };
+});
 
 const TOKEN = "h".repeat(32);
 
@@ -73,7 +79,8 @@ describe("/health with a configured token", () => {
 		const { status, body } = await probe(`Bearer ${TOKEN}`);
 		expect(status).toBe(200);
 		expect(body).toMatchObject({
-			vault: { path: vaultPath, fileCount: 1 },
+			status: "ok",
+			vault: { path: vaultPath, fileCount: 1, writable: true },
 			integrations: { backup: { healthy: true } },
 		});
 	});
@@ -93,5 +100,37 @@ describe("/health with a configured token", () => {
 			anonymous: false,
 		});
 		expect(body).toMatchObject({ vault: { path: vaultPath } });
+	});
+
+	describe("when the vault is readable but not writable", () => {
+		// A mocked errno, because a test run as root ignores permission bits.
+		beforeEach(() => {
+			vi.mocked(access).mockRejectedValueOnce(
+				Object.assign(new Error(`EROFS: read-only, access '${vaultPath}'`), {
+					code: "EROFS",
+				}),
+			);
+		});
+
+		it("returns 503 with only a fixed code to callers without the token", async () => {
+			const { status, body } = await probe();
+			expect(status).toBe(503);
+			expect(body).toEqual({
+				status: "degraded",
+				name: "obaass-mcp",
+				code: "vault_not_writable",
+			});
+		});
+
+		it("returns 503 with the code in the full report", async () => {
+			const { status, body } = await probe(`Bearer ${TOKEN}`);
+			expect(status).toBe(503);
+			expect(body).toMatchObject({
+				status: "degraded",
+				code: "vault_not_writable",
+				vault: { accessible: true, writable: false },
+			});
+			expect(JSON.stringify(body)).not.toContain("EROFS");
+		});
 	});
 });

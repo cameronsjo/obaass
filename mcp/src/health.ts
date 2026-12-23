@@ -6,6 +6,10 @@ import type { BackupClient } from "./integrations/backup-client.js";
 import type { PluginClient } from "./integrations/plugin-client.js";
 import { hasTokens } from "./tools/tiers.js";
 import type { VaultService } from "./vault/vault-service.js";
+import { createWriteCheck } from "./vault/write-check.js";
+
+/** Fixed code for a readable vault the server cannot write to. */
+const NOT_WRITABLE = { code: "vault_not_writable" };
 
 export interface HealthDeps {
 	config: Config;
@@ -16,6 +20,8 @@ export interface HealthDeps {
 }
 
 export function createHealthHandler(deps: HealthDeps) {
+	const isWritable = createWriteCheck(deps.config.vaultPath);
+
 	return async (req: Request, res: Response): Promise<void> => {
 		const { config, vault, backupClient, pluginClient, startTime } = deps;
 
@@ -31,9 +37,12 @@ export function createHealthHandler(deps: HealthDeps) {
 				(s) => s.isDirectory(),
 				() => false,
 			);
-			res
-				.status(up ? 200 : 503)
-				.json({ status: up ? "ok" : "degraded", name: "obaass-mcp" });
+			const writable = up && (await isWritable());
+			res.status(writable ? 200 : 503).json({
+				status: writable ? "ok" : "degraded",
+				name: "obaass-mcp",
+				...(up && !writable ? NOT_WRITABLE : {}),
+			});
 			return;
 		}
 
@@ -46,6 +55,7 @@ export function createHealthHandler(deps: HealthDeps) {
 		} catch {
 			vaultAccessible = false;
 		}
+		const writable = vaultAccessible && (await isWritable());
 
 		const integrations: Record<string, unknown> = {};
 
@@ -69,17 +79,19 @@ export function createHealthHandler(deps: HealthDeps) {
 			integrations.plugin = { enabled: false };
 		}
 
-		const status = vaultAccessible ? "ok" : "degraded";
-		const statusCode = vaultAccessible ? 200 : 503;
+		const status = writable ? "ok" : "degraded";
+		const statusCode = writable ? 200 : 503;
 
 		res.status(statusCode).json({
 			status,
 			name: "obaass-mcp",
 			version: "0.2.0",
+			...(vaultAccessible && !writable ? NOT_WRITABLE : {}),
 			vault: {
 				path: config.vaultPath,
 				fileCount,
 				accessible: vaultAccessible,
+				writable,
 			},
 			integrations,
 			uptime: Math.floor((Date.now() - startTime) / 1000),
