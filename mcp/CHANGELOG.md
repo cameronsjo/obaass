@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added: `/health` checks that the server may create files at the vault root, and reuses the result for 60 seconds. When the vault is readable but not writable, `/health` returns 503 with `"code": "vault_not_writable"`, and the full-token report gains `vault.writable`. The check asks for permission without writing a file, so it does not restart the backup debounce; it does not detect a full disk. A vault mounted read-only on purpose now reports 503 too, and the image's `HEALTHCHECK` marks that container unhealthy.
+- Added: markdown notes are readable as MCP Resources through the `vault:///{+path}` template. `resources/list` returns every note and `resources/read` returns one as `text/markdown`. Path characters other than `/` are percent-encoded (`vault:///folder/my%20note.md`). Each tier reaches the same notes as with `read_note`, under the same path policy, and only `.md` files are served. No tool changed. See "Notes as MCP Resources" in the README.
 
 ## 0.2.0 (2026-11-15)
 

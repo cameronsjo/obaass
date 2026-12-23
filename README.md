@@ -217,6 +217,7 @@ The server enforces the tier itself, so a rule mistake at a gateway in front of 
 | Tool | `full` | `limited` | `anonymous` |
 |------|:------:|:---------:|:-----------:|
 | `read_note`, `vault_structure`, `file_metadata`, `vault_tags`, `search_by_tag`, `search_by_property`, `recent_files`, `get_instructions` | yes | yes | yes |
+| `vault:///{+path}` resources (below) | yes | yes | yes |
 | `search_content` | yes | literal text only | literal text only |
 | `create_note` | yes | new notes only; `overwrite: true` refused | no |
 | `append_to_note`, `daily_note` | yes | yes | no |
@@ -246,6 +247,16 @@ your tailnet IP, not all interfaces:
 ports:
   - "127.0.0.1:3000:3000"   # or "100.x.y.z:3000:3000" for a tailnet IP
 ```
+
+#### Notes as MCP Resources
+
+The standalone `mcp/` service also serves each markdown note as an MCP Resource, for clients that browse or attach resources instead of calling `read_note`:
+
+- `resources/templates/list` returns one template, `vault:///{+path}`, where `path` is the vault-relative path.
+- `resources/list` returns every note the caller's tier can list, in one response.
+- `resources/read` returns the note as `text/markdown`. Only `.md` files are served.
+
+`/` stays literal in the URI and other special characters are percent-encoded: `folder/C# notes.md` is `vault:///folder/C%23%20notes.md`. Subscriptions are not supported. `vault` is a custom URI scheme, so a client may list these resources without being able to open them; `read_note` returns the same text.
 
 #### Backup
 

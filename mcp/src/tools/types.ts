@@ -1,4 +1,9 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
+import type {
+	CallToolResult,
+	ReadResourceResult,
+	Resource,
+	Variables,
+} from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { Access } from "./tiers.js";
 
@@ -25,8 +30,26 @@ export interface ToolDefinition {
 	) => Promise<CallToolResult>;
 }
 
+/** A family of read-only resources addressed by one RFC 6570 URI template. */
+export interface ResourceDefinition {
+	/** Checked against the resource allowlist in `tiers.ts`. */
+	name: string;
+	uriTemplate: string;
+	title: string;
+	description: string;
+	mimeType: string;
+	list: (ctx: ToolContext) => Promise<Resource[]>;
+	/** `variables` are the raw matched values; the SDK does not percent-decode them. */
+	read: (
+		uri: URL,
+		variables: Variables,
+		ctx: ToolContext,
+	) => Promise<ReadResourceResult>;
+}
+
 export interface ToolProvider {
 	id: string;
 	name: string;
 	getTools(): ToolDefinition[];
+	getResources?(): ResourceDefinition[];
 }
