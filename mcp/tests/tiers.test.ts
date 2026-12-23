@@ -879,6 +879,7 @@ describe("limited write-folder allowlist (MCP_LIMITED_WRITE_DIRS)", () => {
 		["Templates/daily", "Template\u017f/daily.md"],
 		["Templates/gro\u00df", "Templates/GRO\u1e9e.md"],
 		["Templates/\u03b1\u0301\u0345", "Templates/\u03b1\u0345\u0301.md"],
+		["Templates/\u03b1\u0345\u0308", "Templates/\u03b1\u0308\u03b9.md"],
 	])(
 		"protects template %s against its equivalent spelling %s",
 		async (template, path) => {

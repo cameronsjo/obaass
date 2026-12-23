@@ -260,12 +260,13 @@ function hasWindowsAliasSegment(rel: string): boolean {
  * Comparison key for a path on a filesystem that ignores case and Unicode
  * normalization (APFS), where NFC and NFD spellings name one file. Lowercase
  * then uppercase, so letters that share only one of the two match (U+017F and
- * `s`, U+1E9E and U+00DF). Normalize first, because uppercasing turns the
- * combining U+0345 into a base letter and fixes the order of marks around it;
- * and last, because changing case can leave a sequence that only then composes.
+ * `s`, U+1E9E and U+00DF). Decompose first: uppercasing turns the combining
+ * U+0345 into a base letter, so it must already sit after the other marks, not
+ * composed ahead of them. Normalize last, because changing case can leave a
+ * sequence that only then composes.
  */
 function foldPath(rel: string): string {
-	return rel.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
+	return rel.normalize("NFD").toLowerCase().toUpperCase().normalize("NFC");
 }
 
 function policyRefusal(kind: AccessRefusalKind): AccessRefusal {
