@@ -252,7 +252,7 @@ function hasDotSegment(rel: string): boolean {
  * 8.3 short name such as `OBSIDI~1` can stand for `.obsidian`. The `~` digit
  * test is broader than the 8.3 form on purpose.
  */
-function hasWindowsAliasSegment(rel: string): boolean {
+export function hasWindowsAliasSegment(rel: string): boolean {
 	return rel.split(sep).some((segment) => /[\\:]|~[0-9]/.test(segment));
 }
 

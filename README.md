@@ -188,7 +188,7 @@ The Host check is not a credential: any non-browser client can send
 | `MCP_HTTP_HOST` | `127.0.0.1` | Bind address. Anything other than a loopback IP (`127.0.0.0/8`, `::1`) needs `MCP_AUTH_TOKEN`; the name `localhost` counts as non-loopback. |
 | `MCP_AUTH_TOKEN` | unset | Bearer token for the `full` tier: every tool. At least 32 characters. Only this token gets detailed `/health`. |
 | `MCP_AUTH_TOKEN_LIMITED` | unset | Bearer token for the `limited` tier (below). Same rules; it must differ from `MCP_AUTH_TOKEN`. Either token alone satisfies the start check. |
-| `MCP_LIMITED_WRITE_DIRS` | unset | Comma-separated vault-relative folders (`Inbox,Claude/Notes`) that `limited` may write under. Unset means anywhere the path policy allows. Entries with `..`, a leading `/`, or a dot segment refuse startup. |
+| `MCP_LIMITED_WRITE_DIRS` | unset | Comma-separated vault-relative folders (`Inbox,Claude/Notes`) that `limited` may write under. Unset means anywhere the path policy allows. Entries with `..`, a leading `/`, a dot segment, `\`, `:`, or `~` followed by a digit refuse startup. |
 | `MCP_ALLOW_UNAUTHENTICATED` | `false` | Start on a non-loopback bind without a token, serving the `anonymous` read tools only. |
 | `MCP_UPSTREAM_REQUEST_ID_HEADER` | `x-request-id` | Header a gateway may send with its own request id. A value matching `[A-Za-z0-9._-]{1,64}` is recorded on audit lines as `upstreamRequestId`, for correlation only; it never selects a tier. |
 

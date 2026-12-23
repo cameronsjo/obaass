@@ -210,7 +210,16 @@ describe("loadConfig", () => {
 			expect(loadConfig().limitedWriteDirs).toBeUndefined();
 			process.env.MCP_LIMITED_WRITE_DIRS = " Inbox/ , ./Claude/Notes ,";
 			expect(loadConfig().limitedWriteDirs).toEqual(["Inbox", "Claude/Notes"]);
-			for (const bad of ["../x", "/abs", "a/../b", ".obsidian", "a//b"]) {
+			for (const bad of [
+				"../x",
+				"/abs",
+				"a/../b",
+				".obsidian",
+				"a//b",
+				"Inbox~1",
+				"Inbox,a:b",
+				"a\\b",
+			]) {
 				process.env.MCP_LIMITED_WRITE_DIRS = bad;
 				expect(() => loadConfig(), bad).toThrow(/MCP_LIMITED_WRITE_DIRS/);
 			}
