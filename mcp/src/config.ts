@@ -6,6 +6,7 @@ import {
 	tokensMatch,
 } from "./auth.js";
 import type { TierTokens } from "./tools/tiers.js";
+import { hasWindowsAliasSegment } from "./vault/vault-service.js";
 
 /**
  * MCP_LIMITED_WRITE_DIRS: comma-separated vault-relative folders the limited
@@ -25,6 +26,12 @@ function parseWriteDirs(value: string | undefined): string[] | undefined {
 		) {
 			throw new Error(
 				`MCP_LIMITED_WRITE_DIRS entries must be vault-relative folders without "..", empty, or dot segments; got an invalid entry of ${dir.length} characters`,
+			);
+		}
+		// The path policy refuses every write under such a folder.
+		if (hasWindowsAliasSegment(dir)) {
+			throw new Error(
+				`MCP_LIMITED_WRITE_DIRS entries must not contain a backslash, a colon, or ~ followed by a digit; got an invalid entry of ${dir.length} characters`,
 			);
 		}
 	}

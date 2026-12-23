@@ -13,10 +13,12 @@ import {
 import type { Access } from "./tiers.js";
 import type {
 	CompletionDefinition,
+	ResourceDefinition,
 	ToolDefinition,
 	ToolProvider,
 } from "./types.js";
 import { vaultNoteCompletion } from "./vault-completions.js";
+import { vaultNoteResource } from "./vault-resources.js";
 
 function textResult(text: string): CallToolResult {
 	return { content: [{ type: "text", text }] };
@@ -153,6 +155,10 @@ export class VaultToolProvider implements ToolProvider {
 
 	getCompletions(): CompletionDefinition[] {
 		return [vaultNoteCompletion((access) => this.vaultFor(access))];
+	}
+
+	getResources(): ResourceDefinition[] {
+		return [vaultNoteResource((access) => this.vaultFor(access))];
 	}
 
 	private readNote(): ToolDefinition {
@@ -563,7 +569,8 @@ export class VaultToolProvider implements ToolProvider {
 			name: "rename",
 			description:
 				"Rename or move a file. By default (updateLinks: true) it rewrites every " +
-				"[[wikilink]] referencing this note across the entire vault; set updateLinks: false to skip that.",
+				"[[wikilink]] referencing this note across the vault, except in notes no tier may write (hidden paths, and names containing " +
+				"a backslash, a colon, or ~ followed by a digit); set updateLinks: false to skip that.",
 			inputSchema: z.object({
 				oldPath: z.string().describe("Current vault-relative path"),
 				newPath: z.string().describe("New vault-relative path"),
@@ -585,9 +592,16 @@ export class VaultToolProvider implements ToolProvider {
 				};
 
 				if (updateLinks) {
-					const count = await vault.renameWithLinks(oldPath, newPath);
+					const { updated, skipped } = await vault.renameWithLinks(
+						oldPath,
+						newPath,
+					);
+					const stale =
+						skipped > 0
+							? ` Left ${skipped} file(s) with a stale link, because their names may not be written.`
+							: "";
 					return textResult(
-						`Renamed '${oldPath}' to '${newPath}'. Updated ${count} file(s) with wikilink references.`,
+						`Renamed '${oldPath}' to '${newPath}'. Updated ${updated} file(s) with wikilink references.${stale}`,
 					);
 				}
 

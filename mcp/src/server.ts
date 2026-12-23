@@ -6,6 +6,8 @@ import {
 	McpServer,
 	ProtocolError,
 	ProtocolErrorCode,
+	ResourceNotFoundError,
+	ResourceTemplate,
 	createMcpHandler,
 } from "@modelcontextprotocol/server";
 import express, { type Request, type Response } from "express";
@@ -22,7 +24,10 @@ import {
 	resolveAccess,
 	toolAllowed,
 } from "./tools/tiers.js";
-import type { CompletionDefinition } from "./tools/types.js";
+import type {
+	CompletionDefinition,
+	ResourceDefinition,
+} from "./tools/types.js";
 import { WRITTEN_META_KEY } from "./tools/vault-tools.js";
 import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 
@@ -33,6 +38,10 @@ const JSONRPC_RATE_LIMITED = -32000;
 
 /** The protocol's limit on suggestions in one `completion/complete` result. */
 const MAX_COMPLETION_VALUES = 100;
+
+/** Audit-line labels for resource requests, which name no tool. */
+const RESOURCE_LIST = "resources/list";
+const RESOURCE_READ = "resources/read";
 
 /** Server-assigned per-request id; any client-supplied value is replaced. */
 const REQUEST_ID_HEADER = "x-obaass-request-id";
@@ -131,7 +140,9 @@ export function createMcpApp(
 		tokens: options.tokens ?? {},
 		anonymous: options.anonymous,
 	};
-	const refusals = new RefusalLog(registry.getToolNames());
+	const refusals = new RefusalLog(
+		new Set([...registry.getToolNames(), RESOURCE_LIST, RESOURCE_READ]),
+	);
 	const flushTimer = setInterval(() => refusals.flush(), RATE_WINDOW_MS);
 	flushTimer.unref();
 	const cap =
@@ -341,13 +352,21 @@ function createServer(
 	if (completions.length > 0) {
 		registerCompletions(server, completions, access, ids);
 	}
+	const resources = registry.getServedResources(access);
+	if (resources.length > 0) {
+		// The SDK advertises listChanged by default; this app publishes no events.
+		server.server.registerCapabilities({ resources: { listChanged: false } });
+	}
+	for (const resource of resources) {
+		registerResource(server, resource, access, ids, refusals);
+	}
 
 	return server;
 }
 
 /**
- * Answers `completion/complete` directly: the SDK's own handler only covers
- * prompts and resource templates registered on this server.
+ * Answers `completion/complete` directly, so the reply carries the full match
+ * count and a failure follows this server's rules on what a caller may see.
  */
 function registerCompletions(
 	server: McpServer,
@@ -388,4 +407,69 @@ function registerCompletions(
 			throw new ProtocolError(ProtocolErrorCode.InternalError, shown);
 		}
 	});
+}
+
+/** Filesystem errors that mean no note is at the requested URI. */
+const NO_NOTE_CODES: ReadonlySet<unknown> = new Set([
+	"ENOENT",
+	"ENOTDIR",
+	"EISDIR",
+]);
+
+function registerResource(
+	server: McpServer,
+	resource: ResourceDefinition,
+	access: Access,
+	ids: CallIds,
+	refusals: RefusalLog,
+): void {
+	// Resource requests have no isError result, so failures become JSON-RPC
+	// errors, under the same rules on what a caller may see as tool failures.
+	const run = async <T>(
+		method: string,
+		uri: string | undefined,
+		serve: () => Promise<T>,
+	): Promise<T> => {
+		// Never the URI: it names a note.
+		const fields = { method, tier: access, ...ids };
+		logger.debug("Dispatching resource request", fields);
+		try {
+			return await serve();
+		} catch (err) {
+			if (err instanceof AccessRefusal) {
+				refusals.record(access, method, err.kind, ids.requestId);
+				throw new ProtocolError(ProtocolErrorCode.InvalidParams, err.message);
+			}
+			const { shown, logged } = describeFailure(err, access);
+			logger.error("Resource request failed", { ...fields, error: logged });
+			const code = (err as NodeJS.ErrnoException | undefined)?.code;
+			if (uri !== undefined && NO_NOTE_CODES.has(code)) {
+				throw new ResourceNotFoundError(uri);
+			}
+			throw new ProtocolError(
+				err instanceof CallerError
+					? ProtocolErrorCode.InvalidParams
+					: ProtocolErrorCode.InternalError,
+				shown,
+			);
+		}
+	};
+	server.registerResource(
+		resource.name,
+		new ResourceTemplate(resource.uriTemplate, {
+			list: () =>
+				run(RESOURCE_LIST, undefined, async () => ({
+					resources: await resource.list({ access }),
+				})),
+		}),
+		{
+			title: resource.title,
+			description: resource.description,
+			mimeType: resource.mimeType,
+		},
+		(uri, variables) =>
+			run(RESOURCE_READ, uri.href, () =>
+				resource.read(uri, variables, { access }),
+			),
+	);
 }

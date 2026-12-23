@@ -85,8 +85,15 @@ try {
 				argument: { name: "path", value: "hel" },
 			});
 			assert.deepEqual(completion.values, ["hello.md"]);
+			const { resources } = await client.listResources();
+			assert.deepEqual(
+				resources.map((resource) => resource.uri),
+				["vault:///hello.md"],
+			);
+			const { contents } = await client.readResource(resources[0]);
+			assert.match(contents[0].text, /Hello smoke test/);
 			console.log(
-				`${client.getProtocolEra()}: listed ${tools.length} tools and received structured search output`,
+				`${client.getProtocolEra()}: listed ${tools.length} tools and received structured search output; read ${resources[0].uri}`,
 			);
 		} finally {
 			await client.close();
