@@ -25,8 +25,20 @@ export interface ToolDefinition {
 	) => Promise<CallToolResult>;
 }
 
+/** Suggestions for one variable of a resource URI template (`completion/complete`). */
+export interface CompletionDefinition {
+	/** Checked against the completion allowlist in `tiers.ts`. */
+	name: string;
+	/** The template a request must name in `ref.uri`, compared literally. */
+	uriTemplate: string;
+	argument: string;
+	/** Every match, best first; the server applies the protocol's response cap. */
+	complete: (partial: string, ctx: ToolContext) => Promise<string[]>;
+}
+
 export interface ToolProvider {
 	id: string;
 	name: string;
 	getTools(): ToolDefinition[];
+	getCompletions?(): CompletionDefinition[];
 }

@@ -1,5 +1,9 @@
-import { type Access, toolAllowed } from "./tiers.js";
-import type { ToolDefinition, ToolProvider } from "./types.js";
+import { type Access, completionAllowed, toolAllowed } from "./tiers.js";
+import type {
+	CompletionDefinition,
+	ToolDefinition,
+	ToolProvider,
+} from "./types.js";
 
 export class ToolRegistry {
 	private providers: ToolProvider[] = [];
@@ -18,6 +22,13 @@ export class ToolRegistry {
 	 */
 	getServedTools(access: Access | undefined): ToolDefinition[] {
 		return this.getAllTools().filter((tool) => toolAllowed(access, tool.name));
+	}
+
+	/** Completions to serve for `access`, under the same rule as getServedTools. */
+	getServedCompletions(access: Access | undefined): CompletionDefinition[] {
+		return this.providers
+			.flatMap((p) => p.getCompletions?.() ?? [])
+			.filter((completion) => completionAllowed(access, completion.name));
 	}
 
 	/** Every registered tool name, for logging only names that exist. */

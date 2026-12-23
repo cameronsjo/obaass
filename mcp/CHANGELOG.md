@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added: note-path autocomplete through `completion/complete`. A request with `ref` `{"type":"ref/resource","uri":"vault:///{+path}"}` and argument `path` returns up to 100 vault-relative note paths matching the partial value, best match first, with the total match count. Matching ignores case and falls back to characters in order (`dn24` finds `daily-notes/2024.md`). Every tier can use it, and `limited` and `anonymous` never see dot paths. No tool changed. See "Note-path completions" in the README.
+
 ## 0.2.0 (2026-11-15)
 
 - Added: access tiers bound to the bearer token. `MCP_AUTH_TOKEN` keeps the `full` tier (every tool). The new `MCP_AUTH_TOKEN_LIMITED` selects `limited`: the read tools, literal-text search, `create_note` for new notes only, `append_to_note`, and `daily_note`. A tool outside the caller's tier is not registered, so it is absent from `tools/list` and refused on `tools/call`. `limited` cannot use dot paths, and it writes only `.md` files, never an agent instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, or variants such as `CLAUDE.local.md`) or the daily-note template. It is capped at 120 JSON-RPC messages per minute, with every message in a batch counted. See the README's "Access tiers" section and `docs/runbooks/rotate-mcp-tokens.md`.

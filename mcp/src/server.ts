@@ -4,6 +4,8 @@ import {
 	type AuthInfo,
 	type McpRequestContext,
 	McpServer,
+	ProtocolError,
+	ProtocolErrorCode,
 	createMcpHandler,
 } from "@modelcontextprotocol/server";
 import express, { type Request, type Response } from "express";
@@ -20,6 +22,7 @@ import {
 	resolveAccess,
 	toolAllowed,
 } from "./tools/tiers.js";
+import type { CompletionDefinition } from "./tools/types.js";
 import { WRITTEN_META_KEY } from "./tools/vault-tools.js";
 import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 
@@ -27,6 +30,9 @@ import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 const JSONRPC_INTERNAL_ERROR = -32603;
 /** JSON-RPC implementation-defined server error, used for the rate limit. */
 const JSONRPC_RATE_LIMITED = -32000;
+
+/** The protocol's limit on suggestions in one `completion/complete` result. */
+const MAX_COMPLETION_VALUES = 100;
 
 /** Server-assigned per-request id; any client-supplied value is replaced. */
 const REQUEST_ID_HEADER = "x-obaass-request-id";
@@ -238,6 +244,28 @@ function describeFsError(code: string): string {
 	return FS_ERROR_TEXT[code] ?? `file system error (${code})`;
 }
 
+/**
+ * Failure text for the caller and for the log. Restricted callers (and their
+ * log lines) never see a raw message: a filesystem error embeds the absolute
+ * vault path, and other errors can embed caller text or note content. Only
+ * CallerError text is safe.
+ */
+function describeFailure(
+	err: unknown,
+	access: Access,
+): { shown: string; logged: string } {
+	const message = err instanceof Error ? err.message : String(err);
+	if (access === "full" || err instanceof CallerError) {
+		return { shown: message, logged: message };
+	}
+	const code = (err as NodeJS.ErrnoException | undefined)?.code;
+	if (typeof code === "string") {
+		return { shown: describeFsError(code), logged: code };
+	}
+	const name = err instanceof Error ? err.name : "Error";
+	return { shown: `the call failed (${name})`, logged: name };
+}
+
 function errorResult(toolName: string, keys: string, message: string) {
 	return {
 		content: [
@@ -298,21 +326,7 @@ function createServer(
 						refusals.record(access, tool.name, err.kind, ids.requestId);
 						return errorResult(tool.name, keys, err.message);
 					}
-					const message = err instanceof Error ? err.message : String(err);
-					const code = (err as NodeJS.ErrnoException | undefined)?.code;
-					// Restricted callers (and their log lines) never see a raw message: a
-					// filesystem error embeds the absolute vault path, and other errors can
-					// embed caller text or note content. Only CallerError text is safe.
-					let shown = message;
-					let logged = message;
-					if (access !== "full" && !(err instanceof CallerError)) {
-						const name = err instanceof Error ? err.name : "Error";
-						shown =
-							typeof code === "string"
-								? describeFsError(code)
-								: `the call failed (${name})`;
-						logged = typeof code === "string" ? code : name;
-					}
+					const { shown, logged } = describeFailure(err, access);
 					logger.error(`Tool '${tool.name}' failed`, {
 						...fields,
 						error: logged,
@@ -323,5 +337,55 @@ function createServer(
 		);
 	}
 
+	const completions = registry.getServedCompletions(access);
+	if (completions.length > 0) {
+		registerCompletions(server, completions, access, ids);
+	}
+
 	return server;
+}
+
+/**
+ * Answers `completion/complete` directly: the SDK's own handler only covers
+ * prompts and resource templates registered on this server.
+ */
+function registerCompletions(
+	server: McpServer,
+	completions: CompletionDefinition[],
+	access: Access,
+	ids: CallIds,
+): void {
+	server.server.registerCapabilities({ completions: {} });
+	server.server.setRequestHandler("completion/complete", async (request) => {
+		const { ref, argument } = request.params;
+		const completion = completions.find(
+			(c) =>
+				ref.type === "ref/resource" &&
+				c.uriTemplate === ref.uri &&
+				c.argument === argument.name,
+		);
+		if (!completion) {
+			throw new ProtocolError(
+				ProtocolErrorCode.InvalidParams,
+				"No completions for that reference and argument.",
+			);
+		}
+		// Never the partial value: it names a note.
+		const fields = { completion: completion.name, tier: access, ...ids };
+		logger.debug("Dispatching completion request", fields);
+		try {
+			const matches = await completion.complete(argument.value, { access });
+			return {
+				completion: {
+					values: matches.slice(0, MAX_COMPLETION_VALUES),
+					total: matches.length,
+					hasMore: matches.length > MAX_COMPLETION_VALUES,
+				},
+			};
+		} catch (err) {
+			const { shown, logged } = describeFailure(err, access);
+			logger.error("Completion request failed", { ...fields, error: logged });
+			throw new ProtocolError(ProtocolErrorCode.InternalError, shown);
+		}
+	});
 }

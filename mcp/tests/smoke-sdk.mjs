@@ -80,6 +80,11 @@ try {
 			});
 			assert.notEqual(result.isError, true);
 			assert.equal(result.structuredContent.count, 1);
+			const { completion } = await client.complete({
+				ref: { type: "ref/resource", uri: "vault:///{+path}" },
+				argument: { name: "path", value: "hel" },
+			});
+			assert.deepEqual(completion.values, ["hello.md"]);
 			console.log(
 				`${client.getProtocolEra()}: listed ${tools.length} tools and received structured search output`,
 			);
