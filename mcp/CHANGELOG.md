@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added: markdown notes are readable as MCP Resources through the `vault:///{+path}` template. `resources/list` returns every note and `resources/read` returns one as `text/markdown`. Path characters other than `/` are percent-encoded (`vault:///folder/my%20note.md`). Each tier reaches the same notes as with `read_note`, under the same path policy, and only `.md` files are served. No tool changed. See "Notes as MCP Resources" in the README.
+- Added: `search_content`, `search_by_tag`, `search_by_property`, and `recent_files` return a `resource_link` block for each note found (up to 100), after the unchanged JSON text. A `search_content` link's description carries the number of returned matches in that note and the first matching line. Clients on an MCP revision older than 2025-06-18 get the JSON text only.
 
 ## 0.2.0 (2026-11-15)
 

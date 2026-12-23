@@ -1,4 +1,7 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
+import type {
+	CallToolResult,
+	ResourceLink,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Config } from "../config.js";
 import { escapeRegex } from "../util.js";
@@ -16,7 +19,7 @@ import type {
 	ToolDefinition,
 	ToolProvider,
 } from "./types.js";
-import { vaultNoteResource } from "./vault-resources.js";
+import { noteResource, vaultNoteResource } from "./vault-resources.js";
 
 function textResult(text: string): CallToolResult {
 	return { content: [{ type: "text", text }] };
@@ -53,6 +56,53 @@ function jsonResult(
 		content: [{ type: "text", text: JSON.stringify(textData, null, 2) }],
 		structuredContent: data,
 	};
+}
+
+/** Most notes linked from one result; the JSON text always carries every match. */
+export const MAX_RESOURCE_LINKS = 100;
+
+/** Longest matching-line excerpt put in a link's description. */
+const MAX_SNIPPET_LENGTH = 200;
+
+/** Adds a `resource_link` per note after the JSON text, up to MAX_RESOURCE_LINKS. */
+function withNoteLinks(
+	result: CallToolResult,
+	notes: Array<{ path: string; description?: string }>,
+): CallToolResult {
+	const links = notes.slice(0, MAX_RESOURCE_LINKS).map(
+		({ path, description }): ResourceLink => ({
+			type: "resource_link",
+			...noteResource(path),
+			...(description !== undefined && { description }),
+		}),
+	);
+	return { ...result, content: [...result.content, ...links] };
+}
+
+function snippet(line: string): string {
+	const text = line.trim();
+	if (text.length <= MAX_SNIPPET_LENGTH) return text;
+	// A cut through a surrogate pair would leave half a character.
+	return `${text.slice(0, MAX_SNIPPET_LENGTH).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+/** One entry per matching note: how many matches were returned, and the first. */
+function summarizeMatches(
+	matches: Array<{ path: string; line: number; text: string }>,
+): Array<{ path: string; description: string }> {
+	const byPath = new Map<
+		string,
+		{ count: number; line: number; text: string }
+	>();
+	for (const { path, line, text } of matches) {
+		const seen = byPath.get(path);
+		if (seen) seen.count++;
+		else byPath.set(path, { count: 1, line, text });
+	}
+	return [...byPath].map(([path, { count, line, text }]) => ({
+		path,
+		description: `${count} ${count === 1 ? "match" : "matches"}; line ${line}: ${snippet(text)}`,
+	}));
 }
 
 /** A daily-note date. Anything else could steer the path outside the daily folder. */
@@ -352,7 +402,10 @@ export class VaultToolProvider implements ToolProvider {
 					caseSensitive,
 					maxResults,
 				});
-				return jsonResult({ count: results.length, results });
+				return withNoteLinks(
+					jsonResult({ count: results.length, results }),
+					summarizeMatches(results),
+				);
 			},
 		};
 	}
@@ -456,7 +509,10 @@ export class VaultToolProvider implements ToolProvider {
 				const vault = this.vaultFor(ctx.access);
 				const { tag } = params as { tag: string };
 				const files = await vault.findByTag(tag);
-				return jsonResult({ count: files.length, files });
+				return withNoteLinks(
+					jsonResult({ count: files.length, files }),
+					files.map((path) => ({ path })),
+				);
 			},
 		};
 	}
@@ -490,7 +546,10 @@ export class VaultToolProvider implements ToolProvider {
 					value?: string;
 				};
 				const results = await vault.findByProperty(property, value);
-				return jsonResult({ count: results.length, results });
+				return withNoteLinks(
+					jsonResult({ count: results.length, results }),
+					results.map(({ path }) => ({ path })),
+				);
 			},
 		};
 	}
@@ -528,7 +587,10 @@ export class VaultToolProvider implements ToolProvider {
 					modified: new Date(f.mtimeMs).toISOString(),
 					size: f.size,
 				}));
-				return jsonResult({ files: recent }, recent);
+				return withNoteLinks(
+					jsonResult({ files: recent }, recent),
+					recent.map(({ path }) => ({ path })),
+				);
 			},
 		};
 	}
