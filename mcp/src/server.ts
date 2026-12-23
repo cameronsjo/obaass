@@ -4,6 +4,10 @@ import {
 	type AuthInfo,
 	type McpRequestContext,
 	McpServer,
+	ProtocolError,
+	ProtocolErrorCode,
+	ResourceNotFoundError,
+	ResourceTemplate,
 	createMcpHandler,
 } from "@modelcontextprotocol/server";
 import express, { type Request, type Response } from "express";
@@ -20,6 +24,7 @@ import {
 	resolveAccess,
 	toolAllowed,
 } from "./tools/tiers.js";
+import type { ResourceDefinition } from "./tools/types.js";
 import { WRITTEN_META_KEY } from "./tools/vault-tools.js";
 import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 
@@ -27,6 +32,10 @@ import { AccessRefusal, CallerError } from "./vault/vault-service.js";
 const JSONRPC_INTERNAL_ERROR = -32603;
 /** JSON-RPC implementation-defined server error, used for the rate limit. */
 const JSONRPC_RATE_LIMITED = -32000;
+
+/** Audit-line labels for resource requests, which name no tool. */
+const RESOURCE_LIST = "resources/list";
+const RESOURCE_READ = "resources/read";
 
 /** Server-assigned per-request id; any client-supplied value is replaced. */
 const REQUEST_ID_HEADER = "x-obaass-request-id";
@@ -125,7 +134,9 @@ export function createMcpApp(
 		tokens: options.tokens ?? {},
 		anonymous: options.anonymous,
 	};
-	const refusals = new RefusalLog(registry.getToolNames());
+	const refusals = new RefusalLog(
+		new Set([...registry.getToolNames(), RESOURCE_LIST, RESOURCE_READ]),
+	);
 	const flushTimer = setInterval(() => refusals.flush(), RATE_WINDOW_MS);
 	flushTimer.unref();
 	const cap =
@@ -238,6 +249,28 @@ function describeFsError(code: string): string {
 	return FS_ERROR_TEXT[code] ?? `file system error (${code})`;
 }
 
+/**
+ * Failure text for the caller and for the log. Restricted callers (and their
+ * log lines) never see a raw message: a filesystem error embeds the absolute
+ * vault path, and other errors can embed caller text or note content. Only
+ * CallerError text is safe.
+ */
+function describeFailure(
+	err: unknown,
+	access: Access,
+): { shown: string; logged: string } {
+	const message = err instanceof Error ? err.message : String(err);
+	if (access === "full" || err instanceof CallerError) {
+		return { shown: message, logged: message };
+	}
+	const code = (err as NodeJS.ErrnoException | undefined)?.code;
+	if (typeof code === "string") {
+		return { shown: describeFsError(code), logged: code };
+	}
+	const name = err instanceof Error ? err.name : "Error";
+	return { shown: `the call failed (${name})`, logged: name };
+}
+
 function errorResult(toolName: string, keys: string, message: string) {
 	return {
 		content: [
@@ -298,21 +331,7 @@ function createServer(
 						refusals.record(access, tool.name, err.kind, ids.requestId);
 						return errorResult(tool.name, keys, err.message);
 					}
-					const message = err instanceof Error ? err.message : String(err);
-					const code = (err as NodeJS.ErrnoException | undefined)?.code;
-					// Restricted callers (and their log lines) never see a raw message: a
-					// filesystem error embeds the absolute vault path, and other errors can
-					// embed caller text or note content. Only CallerError text is safe.
-					let shown = message;
-					let logged = message;
-					if (access !== "full" && !(err instanceof CallerError)) {
-						const name = err instanceof Error ? err.name : "Error";
-						shown =
-							typeof code === "string"
-								? describeFsError(code)
-								: `the call failed (${name})`;
-						logged = typeof code === "string" ? code : name;
-					}
+					const { shown, logged } = describeFailure(err, access);
 					logger.error(`Tool '${tool.name}' failed`, {
 						...fields,
 						error: logged,
@@ -323,5 +342,79 @@ function createServer(
 		);
 	}
 
+	const resources = registry.getServedResources(access);
+	if (resources.length > 0) {
+		// The SDK advertises listChanged by default; this app publishes no events.
+		server.server.registerCapabilities({ resources: { listChanged: false } });
+	}
+	for (const resource of resources) {
+		registerResource(server, resource, access, ids, refusals);
+	}
+
 	return server;
+}
+
+/** Filesystem errors that mean no note is at the requested URI. */
+const NO_NOTE_CODES: ReadonlySet<unknown> = new Set([
+	"ENOENT",
+	"ENOTDIR",
+	"EISDIR",
+]);
+
+function registerResource(
+	server: McpServer,
+	resource: ResourceDefinition,
+	access: Access,
+	ids: CallIds,
+	refusals: RefusalLog,
+): void {
+	// Resource requests have no isError result, so failures become JSON-RPC
+	// errors, under the same rules on what a caller may see as tool failures.
+	const run = async <T>(
+		method: string,
+		uri: string | undefined,
+		serve: () => Promise<T>,
+	): Promise<T> => {
+		// Never the URI: it names a note.
+		const fields = { method, tier: access, ...ids };
+		logger.debug("Dispatching resource request", fields);
+		try {
+			return await serve();
+		} catch (err) {
+			if (err instanceof AccessRefusal) {
+				refusals.record(access, method, err.kind, ids.requestId);
+				throw new ProtocolError(ProtocolErrorCode.InvalidParams, err.message);
+			}
+			const { shown, logged } = describeFailure(err, access);
+			logger.error("Resource request failed", { ...fields, error: logged });
+			const code = (err as NodeJS.ErrnoException | undefined)?.code;
+			if (uri !== undefined && NO_NOTE_CODES.has(code)) {
+				throw new ResourceNotFoundError(uri);
+			}
+			throw new ProtocolError(
+				err instanceof CallerError
+					? ProtocolErrorCode.InvalidParams
+					: ProtocolErrorCode.InternalError,
+				shown,
+			);
+		}
+	};
+	server.registerResource(
+		resource.name,
+		new ResourceTemplate(resource.uriTemplate, {
+			list: () =>
+				run(RESOURCE_LIST, undefined, async () => ({
+					resources: await resource.list({ access }),
+				})),
+		}),
+		{
+			title: resource.title,
+			description: resource.description,
+			mimeType: resource.mimeType,
+		},
+		(uri, variables) =>
+			run(RESOURCE_READ, uri.href, () =>
+				resource.read(uri, variables, { access }),
+			),
+	);
 }

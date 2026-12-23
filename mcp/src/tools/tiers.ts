@@ -4,11 +4,13 @@
  * A bearer token selects a tier; the tier selects which tools a request's
  * server registers. A tool outside the tier is never registered, so the SDK
  * answers it as an unknown tool. Every non-`full` tier is a literal allowlist:
- * a tool added later is outside it until someone adds its name here.
+ * a tool added later is outside it until someone adds its name here. MCP
+ * resources follow the same rule through `resourceAllowed`.
  *
- * Never wrap `toolAllowed` or `resolveAccess` in a catch that grants access, and
- * never derive a tier from request headers, `ctx.requestInfo`, or `readOnly`
- * flags. An unknown or missing tier means no tools.
+ * Never wrap `toolAllowed`, `resourceAllowed`, or `resolveAccess` in a catch
+ * that grants access, and never derive a tier from request headers,
+ * `ctx.requestInfo`, or `readOnly` flags. An unknown or missing tier means no
+ * tools and no resources.
  */
 import { createHash } from "node:crypto";
 import { logger } from "../logger.js";
@@ -50,6 +52,14 @@ export const LIMITED_TOOLS: ReadonlySet<string> = new Set([
 	"daily_note",
 ]);
 
+/** The vault's notes as MCP resources: the same reads as `read_note`. */
+export const VAULT_NOTE_RESOURCE = "vault-note";
+
+/** Resources every non-`full` access serves. */
+const RESTRICTED_RESOURCES: ReadonlySet<string> = new Set([
+	VAULT_NOTE_RESOURCE,
+]);
+
 export function isTier(value: unknown): value is Tier {
 	return (
 		typeof value === "string" && (TIERS as readonly string[]).includes(value)
@@ -72,6 +82,22 @@ export function toolAllowed(
 			return LIMITED_TOOLS.has(toolName);
 		case "anonymous":
 			return ANONYMOUS_TOOLS.has(toolName);
+		default:
+			return false;
+	}
+}
+
+/** `toolAllowed` for MCP resources, by resource definition name. */
+export function resourceAllowed(
+	access: Access | undefined,
+	resourceName: string,
+): boolean {
+	switch (access) {
+		case "full":
+			return true;
+		case "limited":
+		case "anonymous":
+			return RESTRICTED_RESOURCES.has(resourceName);
 		default:
 			return false;
 	}
