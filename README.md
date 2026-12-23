@@ -206,7 +206,7 @@ reach the server, so it needs a token even on a loopback bind.
 
 #### Health check (standalone `mcp/` service)
 
-`GET /health` needs no token. It returns 200 when the vault directory exists and the server can create files at its root, and 503 otherwise. Only the full-token report also lists the vault, and returns 503 when that fails. Neither tests the permissions of existing notes or subfolders. A vault that passes those checks but is not writable, a read-only mount included, adds `"code": "vault_not_writable"`; the cause is in the server log only.
+`GET /health` needs no token. It returns 200 when the vault directory exists and the server can create files at its root, and 503 otherwise. Only the full-token report also lists the vault, and returns 503 when that fails. Neither tests the permissions of existing notes or subfolders. When only the write check fails, on a read-only mount for example, the body carries `"code": "vault_not_writable"`; the cause is in the server log only.
 
 The write check asks the operating system for permission, at most once every 60 seconds, and never writes to the vault: a file event there would restart the backup debounce and count as sync activity. It does not detect a full disk.
 
