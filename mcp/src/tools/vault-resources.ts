@@ -1,4 +1,5 @@
-import { sep } from "node:path";
+import { basename, sep } from "node:path";
+import type { Resource } from "@modelcontextprotocol/server";
 import {
 	AccessRefusal,
 	CallerError,
@@ -32,6 +33,16 @@ export function notePath(encoded: string): string {
 	}
 }
 
+/** How a note is named to clients, in `resources/list` and in tool result links. */
+export function noteResource(path: string): Resource {
+	return {
+		uri: noteUri(path),
+		name: path,
+		title: basename(path).slice(0, -".md".length) || basename(path),
+		mimeType: MARKDOWN,
+	};
+}
+
 /** Every markdown note as `vault:///<path>`, under the caller's path policy. */
 export function vaultNoteResource(
 	vaultFor: (access: Access) => VaultService,
@@ -46,13 +57,10 @@ export function vaultNoteResource(
 		list: async ({ access }) => {
 			const files = await vaultFor(access).listMarkdownFiles();
 			return files.map((file) => ({
-				uri: noteUri(file.path),
-				name: file.path,
-				// The SDK copies the template's title and description onto every entry
-				// that does not set its own, which would label all notes alike.
-				title: file.name.slice(0, -file.extension.length) || file.name,
+				...noteResource(file.path),
+				// The SDK copies the template's description onto every entry that does
+				// not set its own, which would describe all notes alike.
 				description: undefined,
-				mimeType: MARKDOWN,
 			}));
 		},
 		read: async (uri, variables, { access }) => {

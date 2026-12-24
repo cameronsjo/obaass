@@ -277,6 +277,8 @@ The standalone `mcp/` service also serves each markdown note as an MCP Resource,
 
 `/` stays literal in the URI and other special characters are percent-encoded: `folder/C# notes.md` is `vault:///folder/C%23%20notes.md`. Subscriptions are not supported. `vault` is a custom URI scheme, so a client may list these resources without being able to open them; `read_note` returns the same text.
 
+`search_content`, `search_by_tag`, `search_by_property`, and `recent_files` also link to the notes they find: after the JSON text, the result has one `resource_link` block per note, for up to 100 notes. A `search_content` link's description gives the number of returned matches in that note and its first matching line. The JSON text and `structuredContent` always hold every result. Clients on an MCP revision older than 2025-06-18, which has no `resource_link`, get the JSON only.
+
 #### Backup
 
 | Variable | Default | Description |

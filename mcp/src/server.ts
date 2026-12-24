@@ -78,6 +78,20 @@ interface CallIds {
 	upstreamRequestId?: string;
 }
 
+/** First protocol revision whose tool results may hold `resource_link` blocks. */
+const RESOURCE_LINK_SINCE = "2025-06-18";
+
+/**
+ * Whether the client's protocol revision has `resource_link`. Clients send the
+ * version header from that same revision on, so a 2025-era request without it
+ * is older, and may reject a whole result over an unknown content type.
+ */
+function acceptsResourceLinks(ctx: McpRequestContext): boolean {
+	if (ctx.era === "modern") return true;
+	const version = ctx.requestInfo?.headers.get("mcp-protocol-version");
+	return !!version && version >= RESOURCE_LINK_SINCE;
+}
+
 /** Fixed-window request counter per access level. */
 class RateLimiter {
 	private windows = new Map<Access, { start: number; count: number }>();
@@ -176,6 +190,7 @@ export function createMcpApp(
 				resolveAccess(accessOptions, ctx.authInfo),
 				callIds(ctx.requestInfo?.headers, options.upstreamRequestIdHeader),
 				refusals,
+				acceptsResourceLinks(ctx),
 			),
 		{
 			legacy: "stateless",
@@ -294,6 +309,7 @@ function createServer(
 	access: Access | undefined,
 	ids: CallIds,
 	refusals: RefusalLog,
+	resourceLinks: boolean,
 ): McpServer {
 	const server = new McpServer({
 		name: "obaass-mcp",
@@ -330,7 +346,11 @@ function createServer(
 							target: written,
 						});
 					}
-					return result;
+					if (resourceLinks) return result;
+					return {
+						...result,
+						content: result.content.filter((c) => c.type !== "resource_link"),
+					};
 				} catch (err) {
 					if (err instanceof AccessRefusal) {
 						// Refusal messages carry no path; the audit line carries the kind.
