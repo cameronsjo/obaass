@@ -13,6 +13,7 @@ import {
 	FileExistsError,
 	type VaultService,
 } from "../vault/vault-service.js";
+import { quoteName } from "./confirm.js";
 import type { Access } from "./tiers.js";
 import type {
 	CompletionDefinition,
@@ -244,6 +245,20 @@ export class VaultToolProvider implements ToolProvider {
 					.optional()
 					.describe("Allow overwriting an existing file (default: false)"),
 			}),
+			confirm: async (params, ctx) => {
+				const { path, overwrite } = params as {
+					path: string;
+					overwrite?: boolean;
+				};
+				// The handler refuses overwrite for every other tier.
+				if (!overwrite || ctx.access !== "full") return undefined;
+				const kind = await this.vault.kindForEdit(path);
+				if (kind === "directory") {
+					throw new CallerError("The path is a folder, not a note.");
+				}
+				if (!kind) return undefined;
+				return `Replace the note ${quoteName(path)}? Its current text will be lost.`;
+			},
 			handler: async (params, ctx) => {
 				const vault = this.vaultFor(ctx.access);
 				const { path, content, overwrite } = params as {
@@ -264,7 +279,18 @@ export class VaultToolProvider implements ToolProvider {
 							"overwrite",
 						);
 					}
-					await vault.writeFile(path, content);
+					if (ctx.nothingToReplace) {
+						try {
+							await vault.createFile(path, content);
+						} catch (err) {
+							if (!(err instanceof FileExistsError)) throw err;
+							throw new CallerError(
+								"A note appeared at that path during the call, so nothing was changed; call again to replace it.",
+							);
+						}
+					} else {
+						await vault.writeFile(path, content);
+					}
 					return writtenResult(`Created note at '${path}'.`, path);
 				}
 				try {
@@ -313,15 +339,6 @@ export class VaultToolProvider implements ToolProvider {
 		};
 	}
 
-	private deleteNoteHandler = async (
-		params: Record<string, unknown>,
-		ctx: { access: Access },
-	): Promise<CallToolResult> => {
-		const { path } = params as { path: string };
-		await this.vaultFor(ctx.access).deleteFile(path);
-		return textResult(`Deleted '${path}'.`);
-	};
-
 	private deleteNote(): ToolDefinition {
 		return {
 			name: "delete_note",
@@ -329,7 +346,18 @@ export class VaultToolProvider implements ToolProvider {
 			inputSchema: z.object({
 				path: z.string().describe("Vault-relative path to delete"),
 			}),
-			handler: this.deleteNoteHandler,
+			confirm: async (params, ctx) => {
+				const { path } = params as { path: string };
+				// A missing note or a folder is the handler's error to report.
+				const kind = await this.vaultFor(ctx.access).kindForEdit(path);
+				if (kind !== "file") return undefined;
+				return `Delete ${quoteName(path)}? This is permanent.`;
+			},
+			handler: async (params, ctx) => {
+				const { path } = params as { path: string };
+				await this.vaultFor(ctx.access).deleteFile(path);
+				return textResult(`Deleted '${path}'.`);
+			},
 		};
 	}
 
@@ -338,14 +366,11 @@ export class VaultToolProvider implements ToolProvider {
 	 * compatibility. Tracked for removal next minor.
 	 */
 	private deleteNoteDeprecatedAlias(): ToolDefinition {
+		const canonical = this.deleteNote();
 		return {
+			...canonical,
 			name: "delete",
-			description:
-				"[DEPRECATED — use delete_note] Delete a file from the vault. This is permanent.",
-			inputSchema: z.object({
-				path: z.string().describe("Vault-relative path to delete"),
-			}),
-			handler: this.deleteNoteHandler,
+			description: `[DEPRECATED — use delete_note] ${canonical.description}`,
 		};
 	}
 
@@ -641,6 +666,32 @@ export class VaultToolProvider implements ToolProvider {
 					.optional()
 					.describe("Update wikilinks in other notes (default: true)"),
 			}),
+			confirm: async (params, ctx) => {
+				const vault = this.vaultFor(ctx.access);
+				const {
+					oldPath,
+					newPath,
+					updateLinks = true,
+				} = params as {
+					oldPath: string;
+					newPath: string;
+					updateLinks?: boolean;
+				};
+				// Both ends are checked before asking, so a refused destination is
+				// reported instead of asked about.
+				const source = await vault.kindForEdit(oldPath);
+				const target = await vault.kindForEdit(newPath);
+				// A missing note, or a file and a folder in each other's place, is the
+				// handler's error to report.
+				if (!source || (target && target !== source)) return undefined;
+				return [
+					`Move ${quoteName(oldPath)} to ${quoteName(newPath)}?`,
+					target === "file" && "This replaces the note already there.",
+					updateLinks && "Links to it in other notes will be updated.",
+				]
+					.filter(Boolean)
+					.join(" ");
+			},
 			handler: async (params, ctx) => {
 				const vault = this.vaultFor(ctx.access);
 				const {
