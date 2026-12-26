@@ -251,6 +251,43 @@ ports:
   - "127.0.0.1:3000:3000"   # or "100.x.y.z:3000:3000" for a tailnet IP
 ```
 
+#### Confirming destructive edits
+
+The server asks the person before it deletes, moves, or replaces a note:
+
+| Call | Asked when |
+|------|------------|
+| `delete_note`, `delete` | the file exists |
+| `rename` | always; the question says when it would replace a note already at the new path |
+| `create_note` with `overwrite: true` | the note already exists |
+| `backup_restore` | always |
+
+**Accept** runs the edit. **Decline**, or closing the prompt, changes nothing, and the tool returns an error that says so. An answer counts only for the question shown: if a note appears at the destination of a move in the meantime, the person is asked again. A call the server would refuse anyway (a hidden path, a missing note) fails without a question.
+
+The question is an MCP form elicitation, which needs a client on protocol revision 2026-07-28 that declares form support. Claude Code does. **Any other client is not asked:** the edit runs as it did before, and the result ends with `No confirmation was asked: this client can't show one.` A gateway that drops the client's `elicitation` capability has the same effect.
+
+Headless Claude Code (`claude -p`) says it can show the prompt, then closes it, so these four edits change nothing there. To let an unattended job make them, approve the prompt in that job's own settings file, passed with `--settings`. The `matcher` is the server's name in your MCP config:
+
+```json
+{
+  "hooks": {
+    "Elicitation": [
+      {
+        "matcher": "vault",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Elicitation\",\"action\":\"accept\",\"content\":{}}}'"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+This guards against a model's mistake. It is not access control, because the answer comes from the client. The tiers above decide what a token may do. `append_to_note`, `daily_note`, and `set_frontmatter` never ask.
+
 #### Note-path completions
 
 The standalone `mcp/` service answers `completion/complete` with note paths, so a client can suggest a valid `path` instead of guessing one. The reference is the `vault:///{+path}` template from "Notes as MCP Resources" below:

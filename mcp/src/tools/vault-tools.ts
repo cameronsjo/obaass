@@ -13,6 +13,7 @@ import {
 	FileExistsError,
 	type VaultService,
 } from "../vault/vault-service.js";
+import { quoteName } from "./confirm.js";
 import type { Access } from "./tiers.js";
 import type {
 	CompletionDefinition,
@@ -244,6 +245,16 @@ export class VaultToolProvider implements ToolProvider {
 					.optional()
 					.describe("Allow overwriting an existing file (default: false)"),
 			}),
+			confirm: async (params, ctx) => {
+				const { path, overwrite } = params as {
+					path: string;
+					overwrite?: boolean;
+				};
+				// The handler refuses overwrite for every other tier.
+				if (!overwrite || ctx.access !== "full") return undefined;
+				if (!(await this.vault.existsForEdit(path))) return undefined;
+				return `Replace the note ${quoteName(path)}? Its current text will be lost.`;
+			},
 			handler: async (params, ctx) => {
 				const vault = this.vaultFor(ctx.access);
 				const { path, content, overwrite } = params as {
@@ -313,15 +324,6 @@ export class VaultToolProvider implements ToolProvider {
 		};
 	}
 
-	private deleteNoteHandler = async (
-		params: Record<string, unknown>,
-		ctx: { access: Access },
-	): Promise<CallToolResult> => {
-		const { path } = params as { path: string };
-		await this.vaultFor(ctx.access).deleteFile(path);
-		return textResult(`Deleted '${path}'.`);
-	};
-
 	private deleteNote(): ToolDefinition {
 		return {
 			name: "delete_note",
@@ -329,7 +331,19 @@ export class VaultToolProvider implements ToolProvider {
 			inputSchema: z.object({
 				path: z.string().describe("Vault-relative path to delete"),
 			}),
-			handler: this.deleteNoteHandler,
+			confirm: async (params, ctx) => {
+				const { path } = params as { path: string };
+				// A missing note is the handler's error to report.
+				if (!(await this.vaultFor(ctx.access).existsForEdit(path))) {
+					return undefined;
+				}
+				return `Delete ${quoteName(path)}? This is permanent.`;
+			},
+			handler: async (params, ctx) => {
+				const { path } = params as { path: string };
+				await this.vaultFor(ctx.access).deleteFile(path);
+				return textResult(`Deleted '${path}'.`);
+			},
 		};
 	}
 
@@ -338,14 +352,11 @@ export class VaultToolProvider implements ToolProvider {
 	 * compatibility. Tracked for removal next minor.
 	 */
 	private deleteNoteDeprecatedAlias(): ToolDefinition {
+		const canonical = this.deleteNote();
 		return {
+			...canonical,
 			name: "delete",
-			description:
-				"[DEPRECATED — use delete_note] Delete a file from the vault. This is permanent.",
-			inputSchema: z.object({
-				path: z.string().describe("Vault-relative path to delete"),
-			}),
-			handler: this.deleteNoteHandler,
+			description: `[DEPRECATED — use delete_note] ${canonical.description}`,
 		};
 	}
 
@@ -641,6 +652,30 @@ export class VaultToolProvider implements ToolProvider {
 					.optional()
 					.describe("Update wikilinks in other notes (default: true)"),
 			}),
+			confirm: async (params, ctx) => {
+				const vault = this.vaultFor(ctx.access);
+				const {
+					oldPath,
+					newPath,
+					updateLinks = true,
+				} = params as {
+					oldPath: string;
+					newPath: string;
+					updateLinks?: boolean;
+				};
+				// Both ends are checked before asking, so a refused destination is
+				// reported instead of asked about.
+				const source = await vault.existsForEdit(oldPath);
+				const replaces = await vault.existsForEdit(newPath);
+				if (!source) return undefined;
+				return [
+					`Move ${quoteName(oldPath)} to ${quoteName(newPath)}?`,
+					replaces && "This replaces the note already there.",
+					updateLinks && "Links to it in other notes will be updated.",
+				]
+					.filter(Boolean)
+					.join(" ");
+			},
 			handler: async (params, ctx) => {
 				const vault = this.vaultFor(ctx.access);
 				const {

@@ -24,6 +24,16 @@ export interface ToolDefinition {
 	 * in `tiers.ts`.
 	 */
 	readOnly?: true;
+	/**
+	 * For a tool that can remove, move, or replace a note: the question to put to
+	 * the person before the handler runs, or undefined when this call would
+	 * destroy nothing. A path the handler would refuse should throw here, so
+	 * nobody is asked about an edit that cannot happen.
+	 */
+	confirm?: (
+		params: Record<string, unknown>,
+		ctx: ToolContext,
+	) => Promise<string | undefined>;
 	handler: (
 		params: Record<string, unknown>,
 		ctx: ToolContext,

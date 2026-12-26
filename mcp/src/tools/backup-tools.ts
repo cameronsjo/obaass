@@ -6,6 +6,7 @@ import {
 	type BackupClient,
 	backupHealthOutputSchema,
 } from "../integrations/backup-client.js";
+import { quoteName } from "./confirm.js";
 import type { ToolDefinition, ToolProvider } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -35,6 +36,9 @@ async function git(vaultPath: string, args: string[]): Promise<string> {
 	});
 	return stdout;
 }
+
+/** Checked before a commit reaches git, so it cannot be read as an option. */
+const COMMIT_HASH = /^[a-f0-9]{4,40}$/i;
 
 export class BackupToolProvider implements ToolProvider {
 	id = "backup";
@@ -129,8 +133,7 @@ export class BackupToolProvider implements ToolProvider {
 			}),
 			handler: async (params) => {
 				const { commit, path } = params as { commit: string; path: string };
-				// Validate commit hash format to prevent injection via git rev-parse args
-				if (!/^[a-f0-9]{4,40}$/i.test(commit)) {
+				if (!COMMIT_HASH.test(commit)) {
 					return textResult("Error: Invalid commit hash format.");
 				}
 				const content = await git(this.vaultPath, [
@@ -165,10 +168,10 @@ export class BackupToolProvider implements ToolProvider {
 					path?: string;
 					compareTo?: string;
 				};
-				if (!/^[a-f0-9]{4,40}$/i.test(commit)) {
+				if (!COMMIT_HASH.test(commit)) {
 					return textResult("Error: Invalid commit hash format.");
 				}
-				if (compareTo && !/^[a-f0-9]{4,40}$/i.test(compareTo)) {
+				if (compareTo && !COMMIT_HASH.test(compareTo)) {
 					return textResult("Error: Invalid compareTo commit hash format.");
 				}
 
@@ -193,9 +196,15 @@ export class BackupToolProvider implements ToolProvider {
 				commit: z.string().describe("Git commit hash to restore from"),
 				path: z.string().describe("Vault-relative file path to restore"),
 			}),
+			confirm: async (params) => {
+				const { commit, path } = params as { commit: string; path: string };
+				// A malformed hash is the handler's error to report.
+				if (!COMMIT_HASH.test(commit)) return undefined;
+				return `Restore ${quoteName(path)} from backup ${commit}? The current version will be replaced.`;
+			},
 			handler: async (params) => {
 				const { commit, path } = params as { commit: string; path: string };
-				if (!/^[a-f0-9]{4,40}$/i.test(commit)) {
+				if (!COMMIT_HASH.test(commit)) {
 					return textResult("Error: Invalid commit hash format.");
 				}
 				await git(this.vaultPath, ["checkout", commit, "--", path]);

@@ -628,6 +628,16 @@ export class VaultService {
 		await fsRename(absOld, absNew);
 	}
 
+	/**
+	 * Whether a file exists at a path the caller may replace, move, or delete.
+	 * Throws the same refusal the edit itself would.
+	 */
+	async existsForEdit(path: string): Promise<boolean> {
+		this.refuseWriteOperation();
+		await this.resolveSafe(path, "write");
+		return this.exists(path);
+	}
+
 	/** Check if a file exists. */
 	async exists(path: string): Promise<boolean> {
 		try {
