@@ -336,19 +336,26 @@ function createServer(
 				else logger.info("Dispatching write tool", fields);
 				try {
 					const args = params as Record<string, unknown>;
-					const question = await tool.confirm?.(args, { access });
 					let notAsked = false;
-					if (question !== undefined) {
+					let nothingToReplace = false;
+					if (tool.confirm) {
+						const question = await tool.confirm(args, { access });
 						const { outcome, stop } = confirmEdit(question, ctx);
-						// Never the question: it names a note.
-						logger.info("Destructive edit confirmation", {
-							...fields,
-							outcome,
-						});
+						if (outcome !== "not_needed") {
+							// Never the question: it names a note.
+							logger.info("Destructive edit confirmation", {
+								...fields,
+								outcome,
+							});
+						}
 						if (stop) return stop;
 						notAsked = outcome === "unsupported";
+						nothingToReplace = outcome === "not_needed";
 					}
-					let result = await tool.handler(args, { access });
+					let result = await tool.handler(args, {
+						access,
+						...(nothingToReplace && { nothingToReplace }),
+					});
 					if (notAsked) result = withNotAskedNote(result);
 					const written = result._meta?.[WRITTEN_META_KEY];
 					if (access !== "full" && typeof written === "string") {

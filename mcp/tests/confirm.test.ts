@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import {
@@ -303,10 +303,15 @@ describe("calls that destroy nothing are not asked about", () => {
 		["delete_note", { path: "../outside.md" }],
 		["rename", { oldPath: "missing.md", newPath: "b.md" }],
 		["rename", { oldPath: "note.md", newPath: ".git/config" }],
+		["delete_note", { path: "folder" }],
+		["create_note", { path: "folder", content: "x", overwrite: true }],
+		["rename", { oldPath: "note.md", newPath: "folder" }],
+		["rename", { oldPath: "folder", newPath: "note.md" }],
 		["create_note", { path: ".git/config", content: "x", overwrite: true }],
 		["backup_restore", { commit: "--force", path: "note.md" }],
 	])("%s %o fails without a question", async (tool, args) => {
 		await mkdir(join(vaultPath, ".obsidian"));
+		await writeVaultFile(vaultPath, "folder/inner.md", "inner");
 		await writeFile(join(vaultPath, ".obsidian/app.json"), "{}");
 		const config = await note(".git/config");
 		const client = await connect({ answer: "accept" });
@@ -316,6 +321,19 @@ describe("calls that destroy nothing are not asked about", () => {
 		expect(await note(".git/config")).toBe(config);
 		expect(await note(".obsidian/app.json")).toBe("{}");
 		expect(await note("note.md")).toBe("current");
+		expect(await note("folder/inner.md")).toBe("inner");
+	});
+
+	it("backup_restore of a note the backup does not hold fails without a question", async () => {
+		const client = await connect({ answer: "accept" });
+		const { isError, text } = await call(client, "backup_restore", {
+			commit: head,
+			path: "taken.md",
+		});
+		expect(isError).toBe(true);
+		expect(text).toMatch(/'taken\.md' is not in backup/);
+		expect(questions).toEqual([]);
+		expect(await note("taken.md")).toBe("already here");
 	});
 
 	it("refuses overwrite for limited without a question", async () => {
@@ -329,6 +347,75 @@ describe("calls that destroy nothing are not asked about", () => {
 		expect(text).toMatch(/overwrite is not permitted/);
 		expect(questions).toEqual([]);
 		expect(await note("note.md")).toBe("current");
+	});
+});
+
+describe("things that can still be asked about", () => {
+	it("a note missing from the vault but held in the backup", async () => {
+		await rm(join(vaultPath, "note.md"));
+		const client = await connect({ answer: "accept" });
+		await call(client, "backup_restore", { commit: head, path: "note.md" });
+		expect(questions).toHaveLength(1);
+		expect(await note("note.md")).toBe("backed up");
+	});
+
+	it("moving a folder", async () => {
+		await writeVaultFile(vaultPath, "folder/inner.md", "inner");
+		const client = await connect({ answer: "accept" });
+		await call(client, "rename", { oldPath: "folder", newPath: "moved" });
+		expect(questions).toHaveLength(1);
+		expect(await note("moved/inner.md")).toBe("inner");
+	});
+
+	it("deleting a link to a folder, which removes only the link", async () => {
+		await writeVaultFile(vaultPath, "folder/inner.md", "inner");
+		await symlink(join(vaultPath, "folder"), join(vaultPath, "link"));
+		const client = await connect({ answer: "accept" });
+		await call(client, "delete_note", { path: "link" });
+		expect(questions).toEqual(["Delete 'link'? This is permanent."]);
+		expect(await note("link/inner.md")).toBeNull();
+		expect(await note("folder/inner.md")).toBe("inner");
+	});
+});
+
+describe("the vault changes while the prompt is open", () => {
+	it.each(["decline", "cancel"] as const)(
+		"%s writes nothing when the note was deleted meanwhile",
+		async (answer) => {
+			const client = await connect({
+				answer,
+				onAsk: () => rm(join(vaultPath, "note.md")),
+			});
+			const { isError, text } = await call(client, "create_note", {
+				path: "note.md",
+				content: "rejected",
+				overwrite: true,
+			});
+			expect(isError).toBe(true);
+			expect(text).toMatch(/nothing was changed/);
+			expect(await note("note.md")).toBeNull();
+		},
+	);
+
+	it("never replaces, unasked, a note that appears after the check", async () => {
+		const createFile = VaultService.prototype.createFile;
+		vi.spyOn(VaultService.prototype, "createFile").mockImplementationOnce(
+			async function (this: VaultService, path, content) {
+				await writeVaultFile(vaultPath, path, "someone else's");
+				return createFile.call(this, path, content);
+			},
+		);
+		const client = await connect({ answer: "accept" });
+		const args = { path: "fresh.md", content: "mine", overwrite: true };
+		const first = await call(client, "create_note", args);
+		expect(first.isError).toBe(true);
+		expect(first.text).toMatch(/appeared at that path/);
+		expect(questions).toEqual([]);
+		expect(await note("fresh.md")).toBe("someone else's");
+
+		await call(client, "create_note", args);
+		expect(questions).toHaveLength(1);
+		expect(await note("fresh.md")).toBe("mine");
 	});
 });
 

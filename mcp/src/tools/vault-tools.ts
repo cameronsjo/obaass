@@ -252,7 +252,11 @@ export class VaultToolProvider implements ToolProvider {
 				};
 				// The handler refuses overwrite for every other tier.
 				if (!overwrite || ctx.access !== "full") return undefined;
-				if (!(await this.vault.existsForEdit(path))) return undefined;
+				const kind = await this.vault.kindForEdit(path);
+				if (kind === "directory") {
+					throw new CallerError("The path is a folder, not a note.");
+				}
+				if (!kind) return undefined;
 				return `Replace the note ${quoteName(path)}? Its current text will be lost.`;
 			},
 			handler: async (params, ctx) => {
@@ -275,7 +279,18 @@ export class VaultToolProvider implements ToolProvider {
 							"overwrite",
 						);
 					}
-					await vault.writeFile(path, content);
+					if (ctx.nothingToReplace) {
+						try {
+							await vault.createFile(path, content);
+						} catch (err) {
+							if (!(err instanceof FileExistsError)) throw err;
+							throw new CallerError(
+								"A note appeared at that path during the call, so nothing was changed; call again to replace it.",
+							);
+						}
+					} else {
+						await vault.writeFile(path, content);
+					}
 					return writtenResult(`Created note at '${path}'.`, path);
 				}
 				try {
@@ -333,10 +348,9 @@ export class VaultToolProvider implements ToolProvider {
 			}),
 			confirm: async (params, ctx) => {
 				const { path } = params as { path: string };
-				// A missing note is the handler's error to report.
-				if (!(await this.vaultFor(ctx.access).existsForEdit(path))) {
-					return undefined;
-				}
+				// A missing note or a folder is the handler's error to report.
+				const kind = await this.vaultFor(ctx.access).kindForEdit(path);
+				if (kind !== "file") return undefined;
 				return `Delete ${quoteName(path)}? This is permanent.`;
 			},
 			handler: async (params, ctx) => {
@@ -665,12 +679,14 @@ export class VaultToolProvider implements ToolProvider {
 				};
 				// Both ends are checked before asking, so a refused destination is
 				// reported instead of asked about.
-				const source = await vault.existsForEdit(oldPath);
-				const replaces = await vault.existsForEdit(newPath);
-				if (!source) return undefined;
+				const source = await vault.kindForEdit(oldPath);
+				const target = await vault.kindForEdit(newPath);
+				// A missing note, or a file and a folder in each other's place, is the
+				// handler's error to report.
+				if (!source || (target && target !== source)) return undefined;
 				return [
 					`Move ${quoteName(oldPath)} to ${quoteName(newPath)}?`,
-					replaces && "This replaces the note already there.",
+					target === "file" && "This replaces the note already there.",
 					updateLinks && "Links to it in other notes will be updated.",
 				]
 					.filter(Boolean)

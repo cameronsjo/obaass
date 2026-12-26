@@ -629,13 +629,19 @@ export class VaultService {
 	}
 
 	/**
-	 * Whether a file exists at a path the caller may replace, move, or delete.
-	 * Throws the same refusal the edit itself would.
+	 * What is at a path the caller may replace, move, or delete; undefined when
+	 * nothing is. A symlink counts as a file, because delete and rename act on
+	 * the link itself. Throws the same refusal the edit itself would.
 	 */
-	async existsForEdit(path: string): Promise<boolean> {
+	async kindForEdit(path: string): Promise<"file" | "directory" | undefined> {
 		this.refuseWriteOperation();
-		await this.resolveSafe(path, "write");
-		return this.exists(path);
+		try {
+			const stats = await lstat(await this.resolveSafe(path, "write"));
+			return stats.isDirectory() ? "directory" : "file";
+		} catch (err) {
+			if (isMissing(err)) return undefined;
+			throw err;
+		}
 	}
 
 	/** Check if a file exists. */

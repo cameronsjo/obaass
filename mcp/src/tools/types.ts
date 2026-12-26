@@ -11,6 +11,12 @@ import type { Access } from "./tiers.js";
 export interface ToolContext {
 	/** The caller's access; handlers that touch the vault pick their view from it. */
 	access: Access;
+	/**
+	 * True when the tool's `confirm` found nothing this call would destroy, so
+	 * nobody was asked. A handler that can replace a note must then not replace
+	 * one that has appeared since.
+	 */
+	nothingToReplace?: boolean;
 }
 
 export interface ToolDefinition {

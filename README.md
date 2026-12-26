@@ -258,11 +258,11 @@ The server asks the person before it deletes, moves, or replaces a note:
 | Call | Asked when |
 |------|------------|
 | `delete_note`, `delete` | the file exists |
-| `rename` | always; the question says when it would replace a note already at the new path |
+| `rename` | the note exists; the question says when it would replace a note already at the new path |
 | `create_note` with `overwrite: true` | the note already exists |
-| `backup_restore` | always |
+| `backup_restore` | the backup holds the file |
 
-**Accept** runs the edit. **Decline**, or closing the prompt, changes nothing, and the tool returns an error that says so. An answer counts only for the question shown: if a note appears at the destination of a move in the meantime, the person is asked again. A call the server would refuse anyway (a hidden path, a missing note) fails without a question.
+**Accept** runs the edit. **Decline**, or closing the prompt, changes nothing, and the tool returns an error that says so. An answer counts only for the question shown: if a note appears at the destination of a move in the meantime, the person is asked again. A call the server would refuse anyway (a hidden path, a missing note, a folder where a note belongs) fails without a question.
 
 The question is an MCP form elicitation, which needs a client on protocol revision 2026-07-28 that declares form support. Claude Code does. **Any other client is not asked:** the edit runs as it did before, and the result ends with `No confirmation was asked: this client can't show one.` A gateway that drops the client's `elicitation` capability has the same effect.
 

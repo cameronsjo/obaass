@@ -6,6 +6,7 @@ import {
 	type BackupClient,
 	backupHealthOutputSchema,
 } from "../integrations/backup-client.js";
+import { CallerError } from "../vault/vault-service.js";
 import { quoteName } from "./confirm.js";
 import type { ToolDefinition, ToolProvider } from "./types.js";
 
@@ -200,6 +201,13 @@ export class BackupToolProvider implements ToolProvider {
 				const { commit, path } = params as { commit: string; path: string };
 				// A malformed hash is the handler's error to report.
 				if (!COMMIT_HASH.test(commit)) return undefined;
+				try {
+					await git(this.vaultPath, ["cat-file", "-e", `${commit}:${path}`]);
+				} catch {
+					throw new CallerError(
+						`${quoteName(path)} is not in backup ${commit}, so nothing was changed.`,
+					);
+				}
 				return `Restore ${quoteName(path)} from backup ${commit}? The current version will be replaced.`;
 			},
 			handler: async (params) => {

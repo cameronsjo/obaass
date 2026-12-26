@@ -24,7 +24,8 @@ export type ConfirmOutcome =
 	| "accepted"
 	| "declined"
 	| "dismissed"
-	| "unsupported";
+	| "unsupported"
+	| "not_needed";
 
 export interface Confirmation {
 	outcome: ConfirmOutcome;
@@ -76,18 +77,16 @@ function stopped(text: string): CallToolResult {
 
 /**
  * Asks `question`, or reads the answer when the client has retried the call with
- * one. The answer counts only for the question it was given to: if the vault
+ * one. A decline or cancel always stops the edit, even when there is no longer
+ * anything to ask about (the note was deleted while the prompt was open). An
+ * accept counts only for the question it was given to: if the vault
  * changed so that the question now reads differently (a note appeared at the
  * destination of a move, say), the person is asked again.
  */
 export function confirmEdit(
-	question: string,
+	question: string | undefined,
 	ctx: ServerContext,
 ): Confirmation {
-	if (!canAsk(ctx)) return { outcome: "unsupported" };
-
-	// Not signed: a client that forged it could as easily send "accept".
-	const questionId = createHash("sha256").update(question).digest("hex");
 	const answer = inputResponse(ctx.mcpReq.inputResponses, CONFIRM_KEY);
 	if (answer.kind === "elicit") {
 		if (answer.action === "decline") {
@@ -106,12 +105,18 @@ export function confirmEdit(
 				),
 			};
 		}
-		if (
-			answer.action === "accept" &&
-			ctx.mcpReq.requestState() === questionId
-		) {
-			return { outcome: "accepted" };
-		}
+	}
+	if (question === undefined) return { outcome: "not_needed" };
+	if (!canAsk(ctx)) return { outcome: "unsupported" };
+
+	// Not signed: a client that forged it could as easily send "accept".
+	const questionId = createHash("sha256").update(question).digest("hex");
+	if (
+		answer.kind === "elicit" &&
+		answer.action === "accept" &&
+		ctx.mcpReq.requestState() === questionId
+	) {
+		return { outcome: "accepted" };
 	}
 	return {
 		outcome: "asked",
