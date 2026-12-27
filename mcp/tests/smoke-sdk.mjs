@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,8 +59,16 @@ try {
 	for (const mode of ["legacy", { pin: "2026-07-28" }]) {
 		const client = new Client(
 			{ name: "process-smoke", version: "1.0.0" },
-			{ versionNegotiation: { mode } },
+			{
+				capabilities: { elicitation: { form: {} } },
+				versionNegotiation: { mode },
+			},
 		);
+		let asked = 0;
+		client.setRequestHandler("elicitation/create", () => {
+			asked++;
+			return { action: "decline" };
+		});
 		try {
 			await client.connect(
 				new StreamableHTTPClientTransport(
@@ -92,6 +100,15 @@ try {
 			);
 			const { contents } = await client.readResource(resources[0]);
 			assert.match(contents[0].text, /Hello smoke test/);
+			if (mode !== "legacy") {
+				const declined = await client.callTool({
+					name: "delete_note",
+					arguments: { path: "hello.md" },
+				});
+				assert.equal(declined.isError, true);
+				assert.equal(asked, 1);
+				await access(join(vault, "hello.md"));
+			}
 			console.log(
 				`${client.getProtocolEra()}: listed ${tools.length} tools and received structured search output; read ${resources[0].uri}`,
 			);

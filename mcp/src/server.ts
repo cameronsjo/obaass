@@ -14,6 +14,7 @@ import express, { type Request, type Response } from "express";
 import { bearerAuthMiddleware } from "./auth.js";
 import { httpSecurityMiddleware } from "./http-security.js";
 import { logger } from "./logger.js";
+import { confirmEdit, withNotAskedNote } from "./tools/confirm.js";
 import type { ToolRegistry } from "./tools/index.js";
 import {
 	type Access,
@@ -327,16 +328,35 @@ function createServer(
 				...(tool.outputSchema && { outputSchema: tool.outputSchema }),
 				annotations: { readOnlyHint: tool.readOnly === true },
 			},
-			async (params) => {
+			async (params, ctx) => {
 				// Keys only, never values: they may carry secrets or note content.
 				const keys = describeInputKeys(params);
 				const fields = { tool: tool.name, tier: access, ...ids, args: keys };
 				if (tool.readOnly) logger.debug("Dispatching read tool", fields);
 				else logger.info("Dispatching write tool", fields);
 				try {
-					const result = await tool.handler(params as Record<string, unknown>, {
+					const args = params as Record<string, unknown>;
+					let notAsked = false;
+					let nothingToReplace = false;
+					if (tool.confirm) {
+						const question = await tool.confirm(args, { access });
+						const { outcome, stop } = confirmEdit(question, ctx);
+						if (outcome !== "not_needed") {
+							// Never the question: it names a note.
+							logger.info("Destructive edit confirmation", {
+								...fields,
+								outcome,
+							});
+						}
+						if (stop) return stop;
+						notAsked = outcome === "unsupported";
+						nothingToReplace = outcome === "not_needed";
+					}
+					let result = await tool.handler(args, {
 						access,
+						...(nothingToReplace && { nothingToReplace }),
 					});
+					if (notAsked) result = withNotAskedNote(result);
 					const written = result._meta?.[WRITTEN_META_KEY];
 					if (access !== "full" && typeof written === "string") {
 						// The one place a restricted write's target is recorded, so a misused

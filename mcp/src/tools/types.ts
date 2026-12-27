@@ -11,6 +11,12 @@ import type { Access } from "./tiers.js";
 export interface ToolContext {
 	/** The caller's access; handlers that touch the vault pick their view from it. */
 	access: Access;
+	/**
+	 * True when the tool's `confirm` found nothing this call would destroy, so
+	 * nobody was asked. A handler that can replace a note must then not replace
+	 * one that has appeared since.
+	 */
+	nothingToReplace?: boolean;
 }
 
 export interface ToolDefinition {
@@ -24,6 +30,16 @@ export interface ToolDefinition {
 	 * in `tiers.ts`.
 	 */
 	readOnly?: true;
+	/**
+	 * For a tool that can remove, move, or replace a note: the question to put to
+	 * the person before the handler runs, or undefined when this call would
+	 * destroy nothing. A path the handler would refuse should throw here, so
+	 * nobody is asked about an edit that cannot happen.
+	 */
+	confirm?: (
+		params: Record<string, unknown>,
+		ctx: ToolContext,
+	) => Promise<string | undefined>;
 	handler: (
 		params: Record<string, unknown>,
 		ctx: ToolContext,
